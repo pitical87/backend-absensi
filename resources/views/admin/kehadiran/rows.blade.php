@@ -68,10 +68,16 @@
                 data-konfirmasi="Hapus absensi {{ $r->user?->nama_lengkap }} pada tanggal ini?">Hapus</button>
       </form>
       @if($r->flag_anomali)
+        @php $isAnomaliBerat = str_contains((string) $r->catatan_anomali, \App\Services\AnomaliService::LABEL_BERAT); @endphp
         <button type="button" class="btn btn-kecil btn-bahaya text-red-800 mt-1.5"
                 data-anomali-nama="{{ $r->user?->nama_lengkap }}"
                 data-anomali-keterangan="{{ $r->catatan_anomali ?? 'Terindikasi anomali GPS' }}"
-                title="Lihat detail anomali">{!! ikon('peringatan', 12) !!}</button>
+                title="Lihat detail anomali">
+          {!! ikon('peringatan', 12) !!}
+          @if($isAnomaliBerat)
+            <span class="ml-1">Anomali Berat</span>
+          @endif
+        </button>
       @endif
     </td>
   </tr>

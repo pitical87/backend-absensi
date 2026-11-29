@@ -50,7 +50,8 @@ Route::prefix('mobile')->group(function (){
         Route::delete('notifikasi/push/langganan', [NotifikasiController::class, 'batalkanLanggananPush']);
 
         // Absensi
-        Route::post('absen',[AbsenController::class, 'absen']);
+        Route::get('absen/sesi', [AbsenController::class, 'sesi']);
+        Route::post('absen', [AbsenController::class, 'absen']);
         Route::get('status',[AbsenController::class,'status']);
         Route::get('riwayat',[AbsenController::class,'riwayatAbsensi']);
 

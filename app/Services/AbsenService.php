@@ -22,7 +22,8 @@ class AbsenService
         DateTime $now,
         ?string $foto,
         bool $flagAnomali,
-        array $alasanAnomali
+        array $alasanAnomali,
+        bool $anomaliBerat = false
     ): JsonResponse {
         [$galat, $jarak] = $this->validasiKoordinat((int) $u['id'], 'datang', $lat, $lng, $akurasi, $now);
         if ($galat) {
@@ -106,6 +107,7 @@ class AbsenService
             $foto,
             $flagAnomali,
             $alasanAnomali,
+            $anomaliBerat,
             $isDokter,
             $tanggalShift,
             $jadwalMasuk,
@@ -196,10 +198,14 @@ class AbsenService
                 'bintang_masuk' => $bintangMasuk,
                 'bintang_harian' => $bintangMasuk,
                 'flag_anomali' => $flagAnomali ? 1 : 0,
-                'catatan_anomali' => $alasanAnomali ? implode(' | ', $alasanAnomali) : null,
+                'catatan_anomali' => AnomaliService::formatCatatan(null, $alasanAnomali, $anomaliBerat),
             ]);
             $this->catatLog($u['id'], $absensiId, 'datang', $lat, $lng, $akurasi, $jarak, $now);
             $ket = $isDokter ? null : app(KeterlambatanService::class)->catatDatang($absensiId, (int) ceil($selisih));
+
+            if ($flagAnomali) {
+                $this->notifikasiAnomaliLokasi((int) $u['id'], 'datang', $now, $anomaliBerat, $alasanAnomali);
+            }
 
             return response()->json([
                 'sukses' => true,
@@ -213,6 +219,8 @@ class AbsenService
                 'menit' => $menit,
                 'bintang' => $bintangMasuk,
                 'total_bintang' => $bintangMasuk,
+                'anomali' => $flagAnomali,
+                'anomali_berat' => $anomaliBerat,
                 'keterlambatan' => $isDokter ? null : [
                     'menit_telat' => $ket->menit_telat,
                     'bintang_masuk' => $ket->bintang_masuk,
@@ -292,7 +300,7 @@ class AbsenService
         $this->catatLog($rec->user_id, $rec->id, 'pulang', 0, 0, null, 0, $now);
     }
 
-    public function absenPulang(array $u, float $lat, float $lng, ?float $akurasi, DateTime $now, ?string $foto, bool $flagAnomali, array $alasanAnomali): JsonResponse
+    public function absenPulang(array $u, float $lat, float $lng, ?float $akurasi, DateTime $now, ?string $foto, bool $flagAnomali, array $alasanAnomali, bool $anomaliBerat = false): JsonResponse
     {
         [$galat, $jarak] = $this->validasiKoordinat((int) $u['id'], 'pulang', $lat, $lng, $akurasi, $now);
         if ($galat) {
@@ -414,15 +422,16 @@ class AbsenService
             'bintang_pulang' => $bintangPulang,
             'bintang_harian' => $bintangHarian,
             'flag_anomali' => ($rec->flag_anomali || $flagAnomali) ? 1 : 0,
-            'catatan_anomali' => trim(implode(' | ', array_filter([
-                $rec->catatan_anomali,
-                $alasanAnomali ? implode(' | ', $alasanAnomali) : null,
-            ])), ' |') ?: null,
+            'catatan_anomali' => AnomaliService::formatCatatan($rec->catatan_anomali, $alasanAnomali, $anomaliBerat),
         ]);
         $this->catatLog($u['id'], (int) $rec->id, 'pulang', $lat, $lng, $akurasi, $jarak, $now);
         $ket = null;
         if (! $isDokter) {
             $ket = app(KeterlambatanService::class)->catatPulang((int) $rec->id, (int) $menitAwal);
+        }
+
+        if ($flagAnomali) {
+            $this->notifikasiAnomaliLokasi((int) $u['id'], 'pulang', $now, $anomaliBerat, $alasanAnomali);
         }
 
         $jenis = 'sukses';
@@ -447,6 +456,8 @@ class AbsenService
             'status' => $statusPulang,
             'menit' => $menitAwal,
             'bintang' => $bintangHarian,
+            'anomali' => $flagAnomali,
+            'anomali_berat' => $anomaliBerat,
             'keterlambatan' => $isDokter ? null : [
                 'menit_pulang_awal' => $ket->menit_awal_pulang,
                 'bintang_pulang' => $ket->bintang_pulang,
@@ -454,6 +465,40 @@ class AbsenService
             ],
             'jam' => $now->format('H.i'),
         ]);
+    }
+
+    /**
+     * Kirim notifikasi ke pegawai saat lokasi absen terindikasi anomali / anomali berat.
+     *
+     * @param  array<int, string>  $alasanAnomali
+     */
+    private function notifikasiAnomaliLokasi(
+        int $userId,
+        string $tipe,
+        DateTime $now,
+        bool $anomaliBerat,
+        array $alasanAnomali
+    ): void {
+        $labelTipe = $tipe === 'datang' ? 'masuk' : 'pulang';
+        $tglTeks = tgl_id($now->format('Y-m-d'), false);
+        $jamTeks = $now->format('H.i');
+
+        if ($anomaliBerat) {
+            $isi = 'Lokasi absen '.$labelTipe.' Anda pada '.$tglTeks.' pukul '.$jamTeks
+                .' terindikasi anomali berat. Pastikan aplikasi lokasi tiruan (Fake GPS) tidak aktif dan gunakan sinyal GPS asli perangkat.';
+            buat_notifikasi($userId, $isi, 'warning', null, 'keamanan');
+            catat_aktivitas(
+                'Anomali Berat Lokasi Absen',
+                'User #'.$userId.' (absen '.$labelTipe.' '.$tglTeks.' '.$jamTeks.') — '.implode(' | ', $alasanAnomali),
+                $userId
+            );
+
+            return;
+        }
+
+        $isi = 'Lokasi absen '.$labelTipe.' Anda pada '.$tglTeks.' pukul '.$jamTeks
+            .' terindikasi anomali lokasi. Pastikan GPS perangkat dalam mode akurasi tinggi.';
+        buat_notifikasi($userId, $isi, 'warning', null, 'keamanan');
     }
 
     private function validasiKoordinat(

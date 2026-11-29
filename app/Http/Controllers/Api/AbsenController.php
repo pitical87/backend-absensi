@@ -9,12 +9,43 @@ use App\Services\AnomaliService;
 use DateTime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class AbsenController extends Controller
 {
+    private const NONCE_TTL_DETIK = 180;
+
     public function __construct(
         private AbsenService $absenService
     ) {}
+
+    /**
+     * Terbitkan nonce sesi absensi sekali pakai (TTL 3 menit) untuk verifikasi
+     * anti-replay tanpa memblokir browser versi cache lama.
+     */
+    public function sesi(Request $req): JsonResponse
+    {
+        $user = $req->get('user');
+        $nonce = bin2hex(random_bytes(16));
+
+        Cache::put(
+            $this->kunciNonce((int) $user->id, $nonce),
+            now()->getTimestamp(),
+            now()->addSeconds(self::NONCE_TTL_DETIK)
+        );
+
+        return response()->json([
+            'sukses' => true,
+            'nonce' => $nonce,
+            'expires_in' => self::NONCE_TTL_DETIK,
+            'server_time' => now()->getTimestampMs(),
+        ]);
+    }
+
+    private function kunciNonce(int $userId, string $nonce): string
+    {
+        return 'absen_sesi:'.$userId.':'.$nonce;
+    }
 
     public function absen(Request $req): JsonResponse
     {
@@ -69,11 +100,35 @@ class AbsenController extends Controller
             ? array_values(array_filter($gpsAnomali, 'is_string'))
             : [];
 
-        [$flagAnomali, $alasanAnomali] = app(AnomaliService::class)->periksa($user->id, $lat, $lng, $akurasi, $anomaliKlien);
+        $gpsSamplesRaw = $req->input('gps_samples');
+        $gpsSamples = is_array($gpsSamplesRaw) ? array_values($gpsSamplesRaw) : [];
+
+        // Verifikasi nonce sekali pakai bila dikirim klien (mode non-blocking:
+        // nonce tidak valid/dipakai ulang ditandai sebagai Anomali Berat, bukan diblokir).
+        $nonceValid = null;
+        if ($req->has('nonce')) {
+            $nonce = trim((string) $req->input('nonce', ''));
+            if ($nonce === '' || ! preg_match('/^[a-f0-9]{16,64}$/i', $nonce)) {
+                $nonceValid = false;
+            } else {
+                $tercatat = Cache::pull($this->kunciNonce((int) $user->id, $nonce));
+                $nonceValid = $tercatat !== null;
+            }
+        }
+
+        [$flagAnomali, $alasanAnomali, $anomaliBerat] = app(AnomaliService::class)->periksa(
+            $user->id,
+            $lat,
+            $lng,
+            $akurasi,
+            $anomaliKlien,
+            $gpsSamples,
+            $nonceValid
+        );
 
         return $tipe === 'datang' ?
-            $this->absenService->absenDatang($u, $lat, $lng, $akurasi, $now, $fileFoto, $flagAnomali, $alasanAnomali)
-            : $this->absenService->absenPulang($u, $lat, $lng, $akurasi, $now, $fileFoto, $flagAnomali, $alasanAnomali);
+            $this->absenService->absenDatang($u, $lat, $lng, $akurasi, $now, $fileFoto, $flagAnomali, $alasanAnomali, $anomaliBerat)
+            : $this->absenService->absenPulang($u, $lat, $lng, $akurasi, $now, $fileFoto, $flagAnomali, $alasanAnomali, $anomaliBerat);
     }
 
     public function status(Request $req): JsonResponse
