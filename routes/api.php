@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AbsenController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\GoogleAuthController;
 use App\Http\Controllers\Api\IzinController;
 use App\Http\Controllers\Api\JadwalController;
@@ -25,6 +26,7 @@ Route::prefix('mobile')->group(function (){
     Route::post('lupa-password',[AuthController::class, 'lupaPassword']);
     Route::middleware('mobile.auth')->group(function(){
         Route::get('me',[AuthController::class, 'me']);
+        Route::get('dashboard', [DashboardController::class, 'ringkasan']);
         Route::post('logout',[AuthController::class, 'logout']);
 
         // Profil & Mapping SIMRS

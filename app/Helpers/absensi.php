@@ -573,10 +573,25 @@ if (! function_exists('pastikan_libur_tetap')) {
             $request->attributes->set($kunci, true);
         }
 
+        $cacheKey = 'libur_tetap_seeded_'.$tahun;
+        if (\Illuminate\Support\Facades\Cache::has($cacheKey)) {
+            return;
+        }
+
         try {
-            foreach (hari_libur_tetap($tahun) as $tgl => $ket) {
-                HariLibur::updateOrCreate(['tanggal' => $tgl], ['keterangan' => $ket]);
+            $tetap = hari_libur_tetap($tahun);
+            $sudahAda = HariLibur::whereIn('tanggal', array_keys($tetap))
+                ->pluck('tanggal')
+                ->map(fn ($t) => substr((string) $t, 0, 10))
+                ->flip();
+
+            foreach ($tetap as $tgl => $ket) {
+                if (! $sudahAda->has($tgl)) {
+                    HariLibur::updateOrCreate(['tanggal' => $tgl], ['keterangan' => $ket]);
+                }
             }
+
+            \Illuminate\Support\Facades\Cache::put($cacheKey, true, 86400);
         } catch (Throwable $e) {
             // diam saja
         }

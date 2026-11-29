@@ -19,6 +19,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class RekapController extends Controller
@@ -57,18 +58,29 @@ class RekapController extends Controller
             $bulan = now()->month;
         }
 
-        $data = $rekap->hitung($user->id, $bulan, $tahun);
-        $bintang = $data['bintang_bulanan'];
-        $servis = app(BintangService::class);
+        $bulanSelesai = $tahun < (int) now()->year
+            || ($tahun === (int) now()->year && $bulan < (int) now()->month);
 
-        return response()->json([
-            'sukses' => true,
-            'bulan' => $bulan,
-            'tahun' => $tahun,
-            'nama_bulan' => BULAN_ID[$bulan] ?? $bulan,
-            'bintang' => $bintang,
-            'pesan' => $bintang === null ? null : $servis->pesanBulanan((float) $bintang),
-        ]);
+        $hitungPayload = function () use ($rekap, $user, $bulan, $tahun): array {
+            $data = $rekap->hitung($user->id, $bulan, $tahun);
+            $bintang = $data['bintang_bulanan'];
+            $servis = app(BintangService::class);
+
+            return [
+                'sukses' => true,
+                'bulan' => $bulan,
+                'tahun' => $tahun,
+                'nama_bulan' => BULAN_ID[$bulan] ?? $bulan,
+                'bintang' => $bintang,
+                'pesan' => $bintang === null ? null : $servis->pesanBulanan((float) $bintang),
+            ];
+        };
+
+        $payload = $bulanSelesai
+            ? Cache::remember("performa_bulan:{$user->id}:{$tahun}:{$bulan}", 21600, $hitungPayload)
+            : $hitungPayload();
+
+        return response()->json($payload);
     }
 
     public function rekapBulanan(Request $req, RekapService $rekap): JsonResponse
@@ -522,11 +534,13 @@ class RekapController extends Controller
             return response()->json(['sukses' => false, 'pesan' => 'Parameter bulan/tahun tidak valid.'], 422);
         }
 
+        $awal = sprintf('%04d-%02d-01', $tahun, $bulan);
+        $akhir = sprintf('%04d-%02d-%02d', $tahun, $bulan, Carbon::createFromDate($tahun, $bulan, 1)->daysInMonth);
+
         $rows = DB::table('keterlambatan as k')
             ->join('absensi as a', 'a.id', '=', 'k.absensi_id')
             ->where('a.user_id', $user->id)
-            ->whereYear('a.tanggal', $tahun)
-            ->whereMonth('a.tanggal', $bulan)
+            ->whereBetween('a.tanggal', [$awal, $akhir])
             ->orderBy('a.tanggal')
             ->get([
                 'a.tanggal',
@@ -593,41 +607,46 @@ class RekapController extends Controller
             return response()->json(['sukses' => false, 'pesan' => 'Parameter bulan/tahun tidak valid.'], 422);
         }
 
-        $daftar = DB::table('keterlambatan as k')
-            ->join('absensi as a', 'a.id', '=', 'k.absensi_id')
-            ->join('users as u', 'u.id', '=', 'a.user_id')
-            ->leftJoin('unit_kerja as uk', 'uk.id', '=', 'u.unit_kerja_id')
-            ->leftJoin('sub_unit as su', 'su.id', '=', 'u.sub_unit_id')
-            ->whereYear('a.tanggal', $tahun)
-            ->whereMonth('a.tanggal', $bulan)
-            ->where('u.role', '!=', 'admin')
-            ->groupBy('u.id', 'u.nama_lengkap', 'uk.nama', 'su.nama')
-            ->orderByDesc(DB::raw('COALESCE(SUM(k.total_bintang), 0)'))
-            ->orderByDesc(DB::raw('AVG(k.total_bintang)'))
-            ->orderBy('u.nama_lengkap')
-            ->limit(10)
-            ->get([
-                'u.id AS pegawai_id',
-                'u.nama_lengkap',
-                DB::raw('COALESCE(su.nama, uk.nama) AS unit'),
-                DB::raw('COUNT(*) AS hari_tercatat'),
-                DB::raw('ROUND(COALESCE(SUM(k.total_bintang), 0), 1) AS total_bintang'),
-                DB::raw('ROUND(AVG(k.total_bintang), 2) AS rata_bintang'),
-                DB::raw('SUM(CASE WHEN k.menit_telat > 0 THEN 1 ELSE 0 END) AS jumlah_telat'),
-                DB::raw('SUM(CASE WHEN k.bintang_masuk = 5 OR k.bintang_pulang = 5 THEN 1 ELSE 0 END) AS hari_bintang_lima'),
-            ])
-            ->values()
-            ->map(fn ($r, $i) => [
-                'peringkat'   => $i + 1,
-                'pegawai_id'  => (int) $r->pegawai_id,
-                'nama'        => $r->nama_lengkap,
-                'unit'        => $r->unit,
-                'hari_tercatat' => (int) $r->hari_tercatat,
-                'total_bintang' => (float) $r->total_bintang,
-                'rata_bintang'  => (float) $r->rata_bintang,
-                'jumlah_telat'  => (int) $r->jumlah_telat,
-                'hari_bintang_lima' => (int) $r->hari_bintang_lima,
-            ]);
+        $awal = sprintf('%04d-%02d-01', $tahun, $bulan);
+        $akhir = sprintf('%04d-%02d-%02d', $tahun, $bulan, Carbon::createFromDate($tahun, $bulan, 1)->daysInMonth);
+
+        $daftar = Cache::remember("pegawai_teladan:{$tahun}:{$bulan}", 300, function () use ($awal, $akhir) {
+            return DB::table('keterlambatan as k')
+                ->join('absensi as a', 'a.id', '=', 'k.absensi_id')
+                ->join('users as u', 'u.id', '=', 'a.user_id')
+                ->leftJoin('unit_kerja as uk', 'uk.id', '=', 'u.unit_kerja_id')
+                ->leftJoin('sub_unit as su', 'su.id', '=', 'u.sub_unit_id')
+                ->whereBetween('a.tanggal', [$awal, $akhir])
+                ->where('u.role', '!=', 'admin')
+                ->groupBy('u.id', 'u.nama_lengkap', 'uk.nama', 'su.nama')
+                ->orderByDesc(DB::raw('COALESCE(SUM(k.total_bintang), 0)'))
+                ->orderByDesc(DB::raw('AVG(k.total_bintang)'))
+                ->orderBy('u.nama_lengkap')
+                ->limit(10)
+                ->get([
+                    'u.id AS pegawai_id',
+                    'u.nama_lengkap',
+                    DB::raw('COALESCE(su.nama, uk.nama) AS unit'),
+                    DB::raw('COUNT(*) AS hari_tercatat'),
+                    DB::raw('ROUND(COALESCE(SUM(k.total_bintang), 0), 1) AS total_bintang'),
+                    DB::raw('ROUND(AVG(k.total_bintang), 2) AS rata_bintang'),
+                    DB::raw('SUM(CASE WHEN k.menit_telat > 0 THEN 1 ELSE 0 END) AS jumlah_telat'),
+                    DB::raw('SUM(CASE WHEN k.bintang_masuk = 5 OR k.bintang_pulang = 5 THEN 1 ELSE 0 END) AS hari_bintang_lima'),
+                ])
+                ->values()
+                ->map(fn ($r, $i) => [
+                    'peringkat' => $i + 1,
+                    'pegawai_id' => (int) $r->pegawai_id,
+                    'nama' => $r->nama_lengkap,
+                    'unit' => $r->unit,
+                    'hari_tercatat' => (int) $r->hari_tercatat,
+                    'total_bintang' => (float) $r->total_bintang,
+                    'rata_bintang' => (float) $r->rata_bintang,
+                    'jumlah_telat' => (int) $r->jumlah_telat,
+                    'hari_bintang_lima' => (int) $r->hari_bintang_lima,
+                ])
+                ->all();
+        });
 
         return response()->json([
             'sukses' => true,

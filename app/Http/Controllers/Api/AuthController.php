@@ -17,6 +17,7 @@ use App\Services\AtasanLangsungService;
 use App\Services\StrukturService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -82,60 +83,66 @@ class AuthController extends Controller
 
     public function registerDataMaster(Request $req): JsonResponse
     {
-        $struktur = app(StrukturService::class);
+        $payload = Cache::remember('mobile_register_master', 300, function (): array {
+            $struktur = app(StrukturService::class);
 
-        $atasanPilihan = User::where('role', '!=', 'admin')
-            ->where('status', 'aktif')
-            ->orderBy('nama_lengkap')
-            ->get(['id', 'nama_lengkap']);
-        $atasanMap = $atasanPilihan->pluck('nama_lengkap', 'id');
+            $atasanPilihan = User::where('role', '!=', 'admin')
+                ->where('status', 'aktif')
+                ->orderBy('nama_lengkap')
+                ->get(['id', 'nama_lengkap']);
+            $atasanMap = $atasanPilihan->pluck('nama_lengkap', 'id');
 
-        $sub = [];
-        foreach (SubUnit::orderBy('unit_kerja_id')->orderBy('id')->get() as $s) {
-            $atasanId = $s->atasan_id && $atasanMap->has((int) $s->atasan_id)
-                ? (int) $s->atasan_id
-                : null;
-            $sub[(int) $s->unit_kerja_id][] = [
-                'id' => (int) $s->id,
-                'nama' => $s->nama,
-                'atasan_id' => $atasanId,
-                'atasan_nama' => $atasanId ? (string) $atasanMap->get($atasanId) : null,
-            ];
-        }
-
-        $unitList = UnitKerja::orderBy('id')->get()
-            ->map(function ($u) use ($atasanMap) {
-                $atasanId = $u->atasan_id && $atasanMap->has((int) $u->atasan_id)
-                    ? (int) $u->atasan_id
+            $sub = [];
+            foreach (SubUnit::orderBy('unit_kerja_id')->orderBy('id')->get() as $s) {
+                $atasanId = $s->atasan_id && $atasanMap->has((int) $s->atasan_id)
+                    ? (int) $s->atasan_id
                     : null;
-
-                return [
-                    'id' => (int) $u->id,
-                    'nama' => $u->nama,
-                    'punya_sub' => (bool) $u->punya_sub,
+                $sub[(int) $s->unit_kerja_id][] = [
+                    'id' => (int) $s->id,
+                    'nama' => $s->nama,
                     'atasan_id' => $atasanId,
                     'atasan_nama' => $atasanId ? (string) $atasanMap->get($atasanId) : null,
                 ];
-            })
-            ->values();
+            }
 
-        $profList = Profesi::orderBy('id')->get()
-            ->map(fn ($p) => ['id' => (int) $p->id, 'nama' => $p->nama])
-            ->values();
+            $unitList = UnitKerja::orderBy('id')->get()
+                ->map(function ($u) use ($atasanMap) {
+                    $atasanId = $u->atasan_id && $atasanMap->has((int) $u->atasan_id)
+                        ? (int) $u->atasan_id
+                        : null;
 
-        return response()->json([
-            'sukses' => true,
-            'unit' => $unitList,
-            'sub' => $sub,
-            'profesi' => $profList,
-            'jabatan' => $struktur->pilihan(),
-            'kategori_jabatan' => kategori_jabatan_list(),
-            'posisi' => posisi_list(),
-            'seksi_pembina' => array_merge(
-                $struktur->pilihan()['Kepala Seksi'] ?? [],
-                $struktur->pilihan()['Kepala Sub Bagian'] ?? []
-            ),
-        ]);
+                    return [
+                        'id' => (int) $u->id,
+                        'nama' => $u->nama,
+                        'punya_sub' => (bool) $u->punya_sub,
+                        'atasan_id' => $atasanId,
+                        'atasan_nama' => $atasanId ? (string) $atasanMap->get($atasanId) : null,
+                    ];
+                })
+                ->values()
+                ->all();
+
+            $profList = Profesi::orderBy('id')->get()
+                ->map(fn ($p) => ['id' => (int) $p->id, 'nama' => $p->nama])
+                ->values()
+                ->all();
+
+            return [
+                'sukses' => true,
+                'unit' => $unitList,
+                'sub' => $sub,
+                'profesi' => $profList,
+                'jabatan' => $struktur->pilihan(),
+                'kategori_jabatan' => kategori_jabatan_list(),
+                'posisi' => posisi_list(),
+                'seksi_pembina' => array_merge(
+                    $struktur->pilihan()['Kepala Seksi'] ?? [],
+                    $struktur->pilihan()['Kepala Sub Bagian'] ?? []
+                ),
+            ];
+        });
+
+        return response()->json($payload);
     }
 
     public function register(
