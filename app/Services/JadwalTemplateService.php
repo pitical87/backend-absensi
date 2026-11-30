@@ -2,8 +2,12 @@
 
 namespace App\Services;
 
+use App\Models\JadwalShift;
 use App\Models\Shift;
+use App\Models\User;
+use Illuminate\Support\Collection;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Cell\DataValidation;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -15,8 +19,9 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  * Dipakai bersama oleh halaman admin (admin/jadwal/template) dan API mobile
  * (api/mobile/jadwal/template) supaya format berkasnya selalu sama.
  *
- * Format grid: NIP | Email | Nama Lengkap | 01 | 02 | ... , sel berisi nama
- * shift dengan dropdown, bulan/tahun mengikuti periode yang diminta.
+ * Format grid: NIP | Email | Nama Lengkap | 01 | 02 | ... , baris pegawai
+ * terisi otomatis (NIP, Email, Nama Lengkap) dan setiap sel tanggal memakai
+ * dropdown shift lengkap dengan jam (mis. "Pagi = 07:30 - 14:00").
  */
 class JadwalTemplateService
 {
@@ -25,10 +30,45 @@ class JadwalTemplateService
      *
      * Pemanggil yang mengirim berkas (response()->download) bertanggung jawab
      * menghapus file ini setelah dikirim.
+     *
+     * @param  Collection<int, User>|null  $pegawai  Daftar pegawai yang diisi otomatis; bila null ambil semua pegawai aktif non-admin.
      */
-    public function buat(int $bulan, int $tahun): string
+    public function buat(int $bulan, int $tahun, ?Collection $pegawai = null): string
     {
         $hariDalamBulan = (int) cal_days_in_month(CAL_GREGORIAN, $bulan, $tahun);
+
+        $daftarPegawai = $pegawai ?? User::where('role', '!=', 'admin')
+            ->where('status', 'aktif')
+            ->orderBy('nama_lengkap')
+            ->get(['id', 'nip', 'email', 'nama_lengkap']);
+
+        $shiftAktif = Shift::where('aktif', 1)
+            ->orderBy('kategori')
+            ->orderBy('jam_masuk')
+            ->get();
+
+        $labelShiftById = [];
+        foreach ($shiftAktif as $s) {
+            $labelShiftById[(int) $s->id] = $this->formatLabelShift($s);
+        }
+
+        // Ambil jadwal eksisting pada bulan/tahun terpilih agar tidak mulai dari nol
+        // jika pegawai sudah pernah memiliki jadwal di bulan tersebut.
+        $jadwalEksisting = [];
+        $pegawaiIds = $daftarPegawai->pluck('id')->map(fn ($id) => (int) $id)->all();
+        if ($pegawaiIds !== []) {
+            $awal = sprintf('%04d-%02d-01', $tahun, $bulan);
+            $akhir = sprintf('%04d-%02d-%02d', $tahun, $bulan, $hariDalamBulan);
+
+            JadwalShift::whereIn('user_id', $pegawaiIds)
+                ->where('tanggal_berlaku', '>=', $awal)
+                ->where('tanggal_berlaku', '<=', $akhir)
+                ->get(['user_id', 'tanggal_berlaku', 'shift_id'])
+                ->each(function ($j) use (&$jadwalEksisting) {
+                    $tgl = substr((string) $j->tanggal_berlaku, 0, 10);
+                    $jadwalEksisting[(int) $j->user_id][$tgl] = (int) $j->shift_id;
+                });
+        }
 
         $spreadsheet = new Spreadsheet;
         $sheet = $spreadsheet->getActiveSheet();
@@ -46,8 +86,36 @@ class JadwalTemplateService
         $kolomTerakhir = Coordinate::stringFromColumnIndex($hariDalamBulan + 3);
         $sheet->getStyle('A1:'.$kolomTerakhir.'1')->getFont()->setBold(true);
 
+        // Isi otomatis NIP, Email, Nama Lengkap, dan jadwal eksisting (jika ada).
+        $baris = 2;
+        foreach ($daftarPegawai as $p) {
+            $nip = trim((string) ($p->nip ?? ''));
+            $email = trim((string) ($p->email ?? ''));
+            $nama = trim((string) ($p->nama_lengkap ?? ''));
+
+            $sheet->setCellValueExplicit('A'.$baris, $nip, DataType::TYPE_STRING);
+            $sheet->setCellValue('B'.$baris, $email);
+            $sheet->setCellValue('C'.$baris, $nama);
+
+            $petaUser = $jadwalEksisting[(int) $p->id] ?? [];
+            if ($petaUser !== []) {
+                for ($hari = 1; $hari <= $hariDalamBulan; $hari++) {
+                    $tgl = sprintf('%04d-%02d-%02d', $tahun, $bulan, $hari);
+                    $shiftId = $petaUser[$tgl] ?? null;
+                    if ($shiftId && isset($labelShiftById[$shiftId])) {
+                        $kolom = Coordinate::stringFromColumnIndex($hari + 3);
+                        $sheet->setCellValue($kolom.$baris, $labelShiftById[$shiftId]);
+                    }
+                }
+            }
+
+            $baris++;
+        }
+
+        $barisAkhir = max(501, $baris + 50);
+
         // NIP sering dibaca Excel sebagai angka panjang, kunci sebagai teks.
-        $sheet->getStyle('A2:A501')->getNumberFormat()->setFormatCode('@');
+        $sheet->getStyle('A2:A'.$barisAkhir)->getNumberFormat()->setFormatCode('@');
 
         $lebar = ['A' => 22, 'B' => 28, 'C' => 26];
         foreach ($lebar as $kolom => $px) {
@@ -55,10 +123,11 @@ class JadwalTemplateService
         }
         for ($hari = 1; $hari <= $hariDalamBulan; $hari++) {
             $kolom = Coordinate::stringFromColumnIndex($hari + 3);
-            $sheet->getColumnDimension($kolom)->setWidth(9);
+            $sheet->getColumnDimension($kolom)->setWidth(20);
         }
 
-        $this->tambahDropdownShift($spreadsheet, $sheet, $kolomTerakhir);
+        $pilihan = array_values($labelShiftById);
+        $this->tambahDropdownShift($spreadsheet, $sheet, $kolomTerakhir, $barisAkhir, $pilihan);
 
         // Bekukan baris header dan tiga kolom identitas saat file dibuka.
         $sheet->freezePane('D2');
@@ -66,23 +135,23 @@ class JadwalTemplateService
         $petunjuk = $spreadsheet->createSheet();
         $petunjuk->setTitle('Petunjuk');
 
+        $contohShift = $pilihan[0] ?? 'Pagi = 07:30 - 14:00';
         $contoh = ['198605142010011001', 'budi@rsud-mrk.id', 'Budi Santoso'];
         $contohJadwal = [];
         for ($hari = 1; $hari <= $hariDalamBulan; $hari++) {
-            $contohJadwal[] = ($hari % 7 === 0) ? null : 'Pagi';
+            $contohJadwal[] = ($hari % 7 === 0) ? null : $contohShift;
         }
 
-        $baris = [
+        $barisPetunjuk = [
             ['Import Jadwal Shift — '.BULAN_ID[$bulan].' '.$tahun],
             [],
-            ['1', 'Isi kolom NIP atau Email untuk menandai pegawai. Kolom yang kosong tidak diimpor.'],
-            ['', 'Boleh diisi salah satu; bila keduanya diisi harus menunjuk pegawai yang sama.'],
+            ['1', 'Kolom NIP, Email, dan Nama Lengkap pegawai sudah terisi otomatis di sheet Jadwal.'],
+            ['', 'Anda dapat menambah/menghapus baris pegawai sesuai kebutuhan. Pegawai yang tidak ada di file tidak tersentuh.'],
             ['', 'Hanya pegawai aktif (role selain admin) yang bisa diimpor.'],
             ['2', 'Kolom tanggal dimulai setelah kolom Nama Lengkap, bernomor 01 sampai '.$hariDalamBulan.'.'],
-            ['', 'Isi dengan nama shift dari dropdown. Sel kosong berarti libur.'],
+            ['', 'Pilih jam shift langsung dari dropdown di tiap tanggal (mis. "'.$contohShift.'"). Sel kosong berarti libur.'],
             ['3', 'Jadwal bulan '.BULAN_ID[$bulan].' '.$tahun.' untuk pegawai pada baris tersebut'],
-            ['', 'dihapus lalu diisi ulang dari isi file. Pegawai yang tidak ada di file tidak tersentuh.'],
-            ['', 'Baris tanpa nilai shift sama sekali akan mengosongkan jadwal bulan itu.'],
+            ['', 'dihapus lalu diisi ulang dari isi file. Baris tanpa nilai shift sama sekali akan mengosongkan jadwal bulan itu.'],
             ['4', 'Satu pegawai hanya boleh satu baris.'],
             ['5', 'Bila ada satu sel shift yang tidak dikenal, seluruh baris dilewati tanpa'],
             ['', 'mengubah data, agar jadwal lama tidak terhapus sebagian.'],
@@ -91,7 +160,7 @@ class JadwalTemplateService
             array_merge($contoh, $contohJadwal),
         ];
 
-        foreach ($baris as $no => $nilai) {
+        foreach ($barisPetunjuk as $no => $nilai) {
             foreach ((array) $nilai as $kol => $isi) {
                 if ($isi === null || $isi === '') {
                     continue;
@@ -123,40 +192,49 @@ class JadwalTemplateService
     }
 
     /**
-     * Nama shift siap pakai untuk dropdown, memakai format yang sama dengan
-     * select di halaman jadwal. Nama kategori yang dipakai lebih dari satu
-     * jadwal selalu ditulis lengkap beserta jamnya.
+     * Nama shift beserta jam siap pakai untuk dropdown, mis. "Pagi = 07:30 - 14:00".
+     * Format ini dikenali langsung oleh JadwalImportService::petaShift().
      *
      * @return array<int, string>
      */
     public function pilihanShift(): array
     {
-        $kategori = Shift::where('aktif', 1)
+        return Shift::where('aktif', 1)
             ->orderBy('kategori')
             ->orderBy('jam_masuk')
-            ->get();
-
-        $jumlah = $kategori->countBy('kategori');
-
-        return $kategori
-            ->map(fn ($s) => $jumlah[$s->kategori] > 1
-                ? $s->kategori.' = '.$s->jam_masuk->format('H:i').' - '.$s->jam_pulang->format('H:i')
-                : $s->kategori)
+            ->get()
+            ->map(fn (Shift $s) => $this->formatLabelShift($s))
             ->values()
             ->all();
     }
 
-    /**
-     * Dropdown nama shift (disimpan di sheet "Daftar" yang disembunyikan).
-     */
-    private function tambahDropdownShift(Spreadsheet $spreadsheet, Worksheet $jadwal, string $kolomTerakhir): void
+    private function formatLabelShift(Shift $shift): string
     {
+        return $shift->kategori.' = '.$shift->jam_masuk->format('H:i').' - '.$shift->jam_pulang->format('H:i');
+    }
+
+    /**
+     * Dropdown jam shift (disimpan di sheet "Daftar" yang disembunyikan).
+     *
+     * @param  array<int, string>  $pilihan
+     */
+    private function tambahDropdownShift(
+        Spreadsheet $spreadsheet,
+        Worksheet $jadwal,
+        string $kolomTerakhir,
+        int $barisAkhir,
+        array $pilihan
+    ): void {
+        if ($pilihan === []) {
+            return;
+        }
+
         $daftar = $spreadsheet->createSheet();
         $daftar->setTitle('Daftar');
         $daftar->setCellValue('A1', 'Daftar Shift');
 
         $baris = 2;
-        foreach ($this->pilihanShift() as $nilai) {
+        foreach ($pilihan as $nilai) {
             $daftar->setCellValue('A'.$baris++, $nilai);
         }
         $jumlah = $baris - 1;
@@ -166,10 +244,12 @@ class JadwalTemplateService
         $dv->setType(DataValidation::TYPE_LIST);
         $dv->setFormula1('Daftar!$A$2:$A$'.$jumlah);
         $dv->setAllowBlank(true);
-        $dv->setShowDropDown(false);
+        // Di PhpSpreadsheet, setShowDropDown(true) menulis showDropDown="0" di OOXML
+        // sehingga tombol panah dropdown tampil di Excel, LibreOffice, dan Google Sheets.
+        $dv->setShowDropDown(true);
         $dv->setShowErrorMessage(true);
         $dv->setErrorTitle('Nilai tidak valid');
-        $dv->setError('Pilih nama shift dari daftar dropdown.');
-        $jadwal->setDataValidation('D2:'.$kolomTerakhir.'501', $dv);
+        $dv->setError('Pilih jam shift dari daftar dropdown.');
+        $jadwal->setDataValidation('D2:'.$kolomTerakhir.$barisAkhir, $dv);
     }
 }

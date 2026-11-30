@@ -509,9 +509,28 @@ class JadwalController extends Controller
         }
 
         [$bulan, $tahun] = $this->periodeImport($req);
+        $user = $req->get('user');
+
+        $pegawai = null;
+        if ($user->role !== 'admin') {
+            $bawahanIds = collect(app(AtasanLangsungService::class)->daftarBawahan($user))
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->filter(fn ($id) => $id > 0)
+                ->values()
+                ->all();
+
+            if ($bawahanIds !== []) {
+                $pegawai = User::whereIn('id', $bawahanIds)
+                    ->where('role', '!=', 'admin')
+                    ->where('status', 'aktif')
+                    ->orderBy('nama_lengkap')
+                    ->get(['id', 'nip', 'email', 'nama_lengkap']);
+            }
+        }
 
         return response()
-            ->download($template->buat($bulan, $tahun), $template->namaBerkas($bulan, $tahun))
+            ->download($template->buat($bulan, $tahun, $pegawai), $template->namaBerkas($bulan, $tahun))
             ->deleteFileAfterSend(true);
     }
 
