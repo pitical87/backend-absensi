@@ -141,7 +141,32 @@ class V1Controller extends Controller
         if ($userId) {
             $b->where('absensi.user_id', $userId);
         }
-        $data = $b->orderBy('absensi.tanggal')->orderBy('u.nama_lengkap')->get()->all();
+        $rows = $b->orderBy('absensi.tanggal')->orderBy('u.nama_lengkap')->get();
+        if ($rows->contains(fn ($r) => ! $r->shift_kategori)) {
+            $users = User::whereIn('id', $rows->pluck('user_id')->unique())
+                ->get(['id', 'sub_unit_id']);
+            $jadwalEfektif = app(\App\Services\JadwalEfektifService::class)
+                ->petaUntukBanyakPegawai($users, $dari, $sampai);
+            $shiftById = \App\Models\Shift::whereIn('id', collect($jadwalEfektif)->flatten()->unique())
+                ->get()
+                ->keyBy('id');
+
+            foreach ($rows as $row) {
+                if ($row->shift_kategori) {
+                    continue;
+                }
+                $tgl = $row->tanggal instanceof \DateTimeInterface
+                    ? $row->tanggal->format('Y-m-d')
+                    : substr((string) $row->tanggal, 0, 10);
+                $shift = $shiftById->get($jadwalEfektif[(int) $row->user_id][$tgl] ?? null);
+                if ($shift) {
+                    $row->setAttribute('shift_kategori', $shift->kategori);
+                    $row->setAttribute('shift_jam_masuk', $shift->jam_masuk?->format('H:i:s'));
+                    $row->setAttribute('shift_jam_pulang', $shift->jam_pulang?->format('H:i:s'));
+                }
+            }
+        }
+        $data = $rows->all();
 
         return response()->json([
             'sukses' => true,

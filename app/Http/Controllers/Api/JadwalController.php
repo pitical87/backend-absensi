@@ -239,16 +239,19 @@ class JadwalController extends Controller
             ])
             ->values();
 
+        $aktifUsers = User::where('role', '!=', 'admin')
+            ->where('status', 'aktif')
+            ->get(['id', 'sub_unit_id']);
+
+        $petaEfektif = app(\App\Services\JadwalEfektifService::class)
+            ->petaUntukBanyakPegawai($aktifUsers, $awal, $akhir);
+
         $jadwalPegawai = [];
-        JadwalShift::join('users as u', 'u.id', '=', 'jadwal_shift.user_id')
-            ->where('u.role', '!=', 'admin')
-            ->where('u.status', 'aktif')
-            ->where('jadwal_shift.tanggal_berlaku', '>=', $awal)
-            ->where('jadwal_shift.tanggal_berlaku', '<=', $akhir)
-            ->get(['jadwal_shift.user_id', 'jadwal_shift.tanggal_berlaku', 'jadwal_shift.shift_id'])
-            ->each(function ($j) use (&$jadwalPegawai) {
-                $jadwalPegawai[(string) $j->user_id][(string) $j->tanggal_berlaku] = (int) $j->shift_id;
-            });
+        foreach ($petaEfektif as $uid => $perTanggal) {
+            if ($perTanggal !== []) {
+                $jadwalPegawai[(string) $uid] = $perTanggal;
+            }
+        }
 
         $pegawaiBertugas = collect();
         if ($jadwalPegawai) {
@@ -386,6 +389,12 @@ class JadwalController extends Controller
                 'shift_id' => (int) $shiftId,
             ])
             ->values();
+
+        if ($jadwal->isEmpty()) {
+            throw ValidationException::withMessages([
+                'jadwal' => 'Pilih minimal satu hari kerja dan shift untuk template mingguan.',
+            ]);
+        }
 
         if ($jadwal->contains(fn ($baris) => $baris['hari'] < 1 || $baris['hari'] > 7)
             || Shift::whereIn('id', $jadwal->pluck('shift_id'))

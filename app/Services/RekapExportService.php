@@ -97,6 +97,33 @@ class RekapExportService
             $q->whereIn('u.jabatan_id', $keturunan);
         }
 
-        return $q->orderBy('a.tanggal')->orderBy('u.nama_lengkap')->get();
+        $rows = $q->orderBy('a.tanggal')->orderBy('u.nama_lengkap')->get();
+
+        if ($rows->contains(fn ($r) => ! $r->shift_kategori)) {
+            $users = User::whereIn('id', $rows->pluck('user_id')->unique())
+                ->get(['id', 'sub_unit_id']);
+            $awal = sprintf('%04d-%02d-01', $tahun, $bulan);
+            $akhir = sprintf('%04d-%02d-%02d', $tahun, $bulan, cal_days_in_month(CAL_GREGORIAN, $bulan, $tahun));
+            $jadwalEfektif = app(JadwalEfektifService::class)
+                ->petaUntukBanyakPegawai($users, $awal, $akhir);
+            $shiftById = \App\Models\Shift::whereIn('id', collect($jadwalEfektif)->flatten()->unique())
+                ->get()
+                ->keyBy('id');
+
+            foreach ($rows as $row) {
+                if ($row->shift_kategori) {
+                    continue;
+                }
+                $tgl = substr((string) $row->tanggal, 0, 10);
+                $shift = $shiftById->get($jadwalEfektif[(int) $row->user_id][$tgl] ?? null);
+                if ($shift) {
+                    $row->shift_kategori = $shift->kategori;
+                    $row->shift_masuk = $shift->jam_masuk?->format('H:i:s');
+                    $row->shift_pulang = $shift->jam_pulang?->format('H:i:s');
+                }
+            }
+        }
+
+        return $rows;
     }
 }

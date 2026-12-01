@@ -396,11 +396,12 @@ class JadwalImportService
     }
 
     /**
-     * @return array{nip: array<string, array>, email: array<string, array>}
+     * @return array{nip: array<string, array>, email_eksak: array<string, array>, email: array<string, array>}
      */
     private function petaPengguna(): array
     {
-        $peta = ['nip' => [], 'email' => []];
+        $peta = ['nip' => [], 'email_eksak' => [], 'email' => []];
+        $nipDuplikat = [];
 
         $daftar = User::where('role', '!=', 'admin')
             ->where('status', 'aktif')
@@ -410,8 +411,20 @@ class JadwalImportService
             $baris = ['id' => (int) $u->id, 'nama' => (string) $u->nama_lengkap];
 
             $kunciNip = $this->kunci((string) $u->nip);
-            if ($kunciNip !== '' && ! isset($peta['nip'][$kunciNip])) {
-                $peta['nip'][$kunciNip] = $baris;
+            if ($kunciNip !== '') {
+                if (isset($peta['nip'][$kunciNip]) || isset($nipDuplikat[$kunciNip])) {
+                    // NIP yang dipakai lebih dari 1 pegawai (mis. "0", "Non PNS")
+                    // tidak boleh dipakai mencocokkan agar tidak menolak pegawai lain yang email-nya unik.
+                    unset($peta['nip'][$kunciNip]);
+                    $nipDuplikat[$kunciNip] = true;
+                } else {
+                    $peta['nip'][$kunciNip] = $baris;
+                }
+            }
+
+            $emailEksak = mb_strtolower(trim((string) $u->email));
+            if ($emailEksak !== '' && ! isset($peta['email_eksak'][$emailEksak])) {
+                $peta['email_eksak'][$emailEksak] = $baris;
             }
 
             $kunciEmail = $this->kunci((string) $u->email);
@@ -429,27 +442,25 @@ class JadwalImportService
     private function cariPengguna(array $peta, string $nip, string $email): ?array
     {
         $lewatNip = $nip !== '' ? ($peta['nip'][$this->kunci($nip)] ?? null) : null;
-        $lewatEmail = $email !== '' ? ($peta['email'][$this->kunci($email)] ?? null) : null;
+        $emailBersih = mb_strtolower(trim($email));
+        $lewatEmail = $emailBersih !== ''
+            ? ($peta['email_eksak'][$emailBersih] ?? $peta['email'][$this->kunci($emailBersih)] ?? null)
+            : null;
 
         if ($lewatNip && $lewatEmail && $lewatNip['id'] !== $lewatEmail['id']) {
             return null;
         }
 
-        return $lewatNip ?: $lewatEmail;
+        return $lewatEmail ?: $lewatNip;
     }
 
     private function alasanPengguna(array $peta, string $nip, string $email): string
     {
-        $cari = function (string $jenis, string $nilai) use ($peta) {
-            if ($nilai === '') {
-                return null;
-            }
-
-            return $peta[$jenis][$this->kunci($nilai)] ?? null;
-        };
-
-        $viaNip = $cari('nip', $nip);
-        $viaEmail = $cari('email', $email);
+        $viaNip = $nip !== '' ? ($peta['nip'][$this->kunci($nip)] ?? null) : null;
+        $emailBersih = mb_strtolower(trim($email));
+        $viaEmail = $emailBersih !== ''
+            ? ($peta['email_eksak'][$emailBersih] ?? $peta['email'][$this->kunci($emailBersih)] ?? null)
+            : null;
 
         if ($nip !== '' && $email !== '') {
             if ($viaNip && $viaEmail && $viaNip['id'] !== $viaEmail['id']) {
@@ -523,7 +534,16 @@ class JadwalImportService
 
         $nilai = [];
         for ($i = 1; $i <= $tinggi; $i++) {
-            $nilai[] = $sheet->getCell(Coordinate::stringFromColumnIndex($i).$nomor)->getValue();
+            $sel = $sheet->getCell(Coordinate::stringFromColumnIndex($i).$nomor);
+            try {
+                $isi = $sel->getCalculatedValue();
+            } catch (\Throwable) {
+                $isi = $sel->getValue();
+            }
+            if ($isi instanceof \PhpOffice\PhpSpreadsheet\RichText\RichText) {
+                $isi = $isi->getPlainText();
+            }
+            $nilai[] = $isi;
         }
 
         if (! $peta) {

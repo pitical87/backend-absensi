@@ -204,14 +204,35 @@
       daftar.forEach((template) => {
         const row = document.createElement('tr');
         isiSel(row, template.unit_nama);
-        isiSel(row, template.sub_unit_nama);
+        const subCell = document.createElement('td');
+        const subNama = document.createElement('div');
+        subNama.className = 'font-medium';
+        subNama.textContent = template.sub_unit_nama;
+        subCell.append(subNama);
+        const jmlPegawai = Number(template.jumlah_pegawai ?? 0);
+        const infoPegawai = document.createElement('span');
+        infoPegawai.className = jmlPegawai > 0
+          ? 'block teks-kecil teks-redup'
+          : 'block teks-kecil text-amber-700 font-medium';
+        infoPegawai.textContent = jmlPegawai > 0
+          ? jmlPegawai + ' pegawai aktif'
+          : '0 pegawai di sub unit ini';
+        subCell.append(infoPegawai);
+        const tanpaSub = Number(template.pegawai_tanpa_sub_unit ?? 0);
+        if (tanpaSub > 0) {
+          const warn = document.createElement('span');
+          warn.className = 'block teks-kecil text-amber-700';
+          warn.textContent = tanpaSub + ' pegawai di unit ini belum punya sub unit';
+          subCell.append(warn);
+        }
+        row.append(subCell);
         hari.forEach((_, index) => {
           const shift = template.jadwal[index + 1];
           const cell = document.createElement('td');
           if (shift) {
             const name = document.createElement('span');
-            name.className = 'font-medium';
-            name.textContent = shift.nama;
+            name.className = shift.aktif === false ? 'font-medium text-amber-700' : 'font-medium';
+            name.textContent = shift.aktif === false ? shift.nama + ' (nonaktif)' : shift.nama;
             const time = document.createElement('span');
             time.className = 'block teks-kecil teks-redup';
             time.textContent = shift.jam_masuk + '–' + shift.jam_pulang;
@@ -280,8 +301,23 @@
     }
     judulModal.textContent = template ? 'Ubah Template Jadwal' : 'Tambah Template Jadwal';
     hari.forEach((_, index) => {
+      const select = document.getElementById('template-hari-' + (index + 1));
+      select.querySelectorAll('option[data-temp-nonaktif="1"]').forEach((opt) => opt.remove());
       const shift = template && template.jadwal[index + 1];
-      document.getElementById('template-hari-' + (index + 1)).value = shift ? String(shift.shift_id) : '';
+      if (shift) {
+        const val = String(shift.shift_id);
+        const ada = Array.from(select.options).some((opt) => opt.value === val);
+        if (!ada) {
+          const opt = document.createElement('option');
+          opt.value = val;
+          opt.dataset.tempNonaktif = '1';
+          opt.textContent = shift.nama + ' (' + shift.jam_masuk + '–' + shift.jam_pulang + ') — nonaktif';
+          select.append(opt);
+        }
+        select.value = val;
+      } else {
+        select.value = '';
+      }
     });
     modal.classList.add('terbuka');
     modal.setAttribute('aria-hidden', 'false');

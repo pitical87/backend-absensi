@@ -391,6 +391,11 @@ class UnitController extends Controller
                     ->whereColumn('jadwal_shift.user_id', 'users.id')
                     ->whereBetween('tanggal_berlaku', [$bulanIni, $bulanDepan]);
             })
+            ->whereNotExists(function ($q) {
+                $q->selectRaw('1')
+                    ->from('jadwal_template_mingguan')
+                    ->whereColumn('jadwal_template_mingguan.sub_unit_id', 'users.sub_unit_id');
+            })
             ->get(['id', 'nama_lengkap']);
 
         if ($pegawai->isEmpty()) {
@@ -462,6 +467,10 @@ class UnitController extends Controller
                     SELECT 1 FROM jadwal_shift js
                     WHERE js.user_id = u.id
                     AND js.tanggal_berlaku BETWEEN '{$bulanIni}' AND '{$bulanDepan}'
+                )
+                AND NOT EXISTS (
+                    SELECT 1 FROM jadwal_template_mingguan jtm
+                    WHERE jtm.sub_unit_id = u.sub_unit_id
                 )
             ) AS jml_belum_jadwal")
         )

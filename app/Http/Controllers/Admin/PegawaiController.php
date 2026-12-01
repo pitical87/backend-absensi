@@ -421,10 +421,11 @@ class PegawaiController extends Controller
         $password = $pakaiDefault
             ? (string) pengaturan('password_default_pegawai', 'pegawai123')
             : (string) $request->input('password');
+        $adaShiftInput = $request->has('shift_id');
         $shiftHariIni = (int) ($data['shift_id'] ?? 0) ?: null;
         unset($data['password'], $data['shift_id']);
 
-        $pesan = DB::transaction(function () use ($request, $id, $data, $password, $shiftHariIni, $atasanServis) {
+        $pesan = DB::transaction(function () use ($request, $id, $data, $password, $adaShiftInput, $shiftHariIni, $atasanServis) {
             if ($id) {
                 $user = User::findOrFail($id);
 
@@ -435,7 +436,9 @@ class PegawaiController extends Controller
                 }
                 $user->save();
 
-                self::aturJadwalHariIni($user->id, $shiftHariIni);
+                if ($adaShiftInput) {
+                    self::aturJadwalHariIni($user->id, $shiftHariIni);
+                }
                 $this->tambahAtasanDariSubUnit($user, $request, $atasanServis);
                 catat_aktivitas('Ubah Pegawai', $data['nama_lengkap'].' ('.$data['email'].')');
 
@@ -446,7 +449,9 @@ class PegawaiController extends Controller
             $data['status'] = 'aktif';
             $user = User::create($data);
 
-            self::aturJadwalHariIni($user->id, $shiftHariIni);
+            if ($adaShiftInput) {
+                self::aturJadwalHariIni($user->id, $shiftHariIni);
+            }
             $this->tambahAtasanDariSubUnit($user, $request, $atasanServis);
             catat_aktivitas('Tambah Pegawai', $data['nama_lengkap'].' ('.$data['email'].')');
 

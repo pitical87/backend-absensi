@@ -14,11 +14,12 @@ class JadwalEfektifService
 {
     public function shiftUntukTanggal(User $user, string $tanggal): ?Shift
     {
+        $tgl = Carbon::parse($tanggal)->toDateString();
         $shiftId = $this->petaUntukPegawai(
             $user,
-            $tanggal,
-            $tanggal
-        )[$tanggal] ?? null;
+            $tgl,
+            $tgl
+        )[$tgl] ?? null;
 
         return $shiftId ? Shift::find($shiftId) : null;
     }
@@ -36,24 +37,28 @@ class JadwalEfektifService
             return [];
         }
 
+        $tgl = Carbon::parse($tanggal)->toDateString();
+
         $shiftPerUser = JadwalShift::whereIn('user_id', $daftar->keys())
-            ->whereDate('tanggal_berlaku', $tanggal)
+            ->whereDate('tanggal_berlaku', $tgl)
             ->pluck('shift_id', 'user_id')
             ->map(fn ($shiftId) => (int) $shiftId)
             ->all();
 
         $subUnitIds = $daftar->pluck('sub_unit_id')->filter()->unique()->values();
-        $libur = HariLibur::whereDate('tanggal', $tanggal)->exists();
+        $libur = HariLibur::whereDate('tanggal', $tgl)->exists();
         if (! $libur && $subUnitIds->isNotEmpty()) {
-            $hari = Carbon::parse($tanggal)->dayOfWeekIso;
+            $hari = Carbon::parse($tgl)->dayOfWeekIso;
             $template = JadwalTemplateMingguan::whereIn('sub_unit_id', $subUnitIds)
                 ->where('hari', $hari)
                 ->pluck('shift_id', 'sub_unit_id');
 
             foreach ($daftar as $user) {
-                if (! array_key_exists((int) $user->id, $shiftPerUser)
-                    && isset($template[$user->sub_unit_id])) {
-                    $shiftPerUser[(int) $user->id] = (int) $template[$user->sub_unit_id];
+                $subId = (int) ($user->sub_unit_id ?? 0);
+                if ($subId > 0
+                    && ! array_key_exists((int) $user->id, $shiftPerUser)
+                    && isset($template[$subId])) {
+                    $shiftPerUser[(int) $user->id] = (int) $template[$subId];
                 }
             }
         }
@@ -80,6 +85,9 @@ class JadwalEfektifService
         if ($daftar->isEmpty()) {
             return [];
         }
+
+        $mulai = Carbon::parse($mulai)->toDateString();
+        $sampai = Carbon::parse($sampai)->toDateString();
 
         $peta = [];
         $userIds = $daftar->keys()->map(fn ($id) => (int) $id)->all();
@@ -149,6 +157,9 @@ class JadwalEfektifService
      */
     public function petaUntukPegawai(User $user, string $mulai, string $sampai): array
     {
+        $mulai = Carbon::parse($mulai)->toDateString();
+        $sampai = Carbon::parse($sampai)->toDateString();
+
         $tersimpan = JadwalShift::where('user_id', $user->id)
             ->whereBetween('tanggal_berlaku', [$mulai, $sampai])
             ->get(['tanggal_berlaku', 'shift_id'])

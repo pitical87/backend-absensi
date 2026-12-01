@@ -114,13 +114,15 @@ class JadwalController extends Controller
             ->join('shift as s', 's.id', '=', 'jadwal_template_mingguan.shift_id')
             ->select(
                 'su.id as sub_unit_id',
+                'su.unit_kerja_id as unit_kerja_id',
                 'su.nama as sub_unit_nama',
                 'uk.nama as unit_nama',
                 'jadwal_template_mingguan.hari',
                 'jadwal_template_mingguan.shift_id',
                 's.kategori as shift_nama',
                 's.jam_masuk',
-                's.jam_pulang'
+                's.jam_pulang',
+                's.aktif as shift_aktif'
             )
             ->orderBy('uk.nama')
             ->orderBy('su.nama')
@@ -128,7 +130,29 @@ class JadwalController extends Controller
             ->get()
             ->groupBy('sub_unit_id');
 
-        $data = $templatePerSubUnit->map(function ($baris) {
+        $subUnitIds = $templatePerSubUnit->keys()->map(fn ($id) => (int) $id)->all();
+        $unitKerjaIds = $templatePerSubUnit->map(fn ($baris) => (int) $baris->first()->unit_kerja_id)->unique()->values()->all();
+
+        $pegawaiPerSubUnit = $subUnitIds !== []
+            ? User::whereIn('sub_unit_id', $subUnitIds)
+                ->where('role', '!=', 'admin')
+                ->where('status', 'aktif')
+                ->selectRaw('sub_unit_id, COUNT(*) as jml')
+                ->groupBy('sub_unit_id')
+                ->pluck('jml', 'sub_unit_id')
+            : collect();
+
+        $tanpaSubPerUnit = $unitKerjaIds !== []
+            ? User::whereIn('unit_kerja_id', $unitKerjaIds)
+                ->whereNull('sub_unit_id')
+                ->where('role', '!=', 'admin')
+                ->where('status', 'aktif')
+                ->selectRaw('unit_kerja_id, COUNT(*) as jml')
+                ->groupBy('unit_kerja_id')
+                ->pluck('jml', 'unit_kerja_id')
+            : collect();
+
+        $data = $templatePerSubUnit->map(function ($baris) use ($pegawaiPerSubUnit, $tanpaSubPerUnit) {
             $pertama = $baris->first();
             $jadwal = [];
             foreach ($baris as $shift) {
@@ -137,13 +161,19 @@ class JadwalController extends Controller
                     'nama' => $shift->shift_nama,
                     'jam_masuk' => \Carbon\Carbon::parse($shift->jam_masuk)->format('H:i'),
                     'jam_pulang' => \Carbon\Carbon::parse($shift->jam_pulang)->format('H:i'),
+                    'aktif' => (bool) $shift->shift_aktif,
                 ];
             }
 
+            $subId = (int) $pertama->sub_unit_id;
+            $unitId = (int) $pertama->unit_kerja_id;
+
             return [
-                'sub_unit_id' => (int) $pertama->sub_unit_id,
+                'sub_unit_id' => $subId,
                 'unit_nama' => $pertama->unit_nama,
                 'sub_unit_nama' => $pertama->sub_unit_nama,
+                'jumlah_pegawai' => (int) ($pegawaiPerSubUnit[$subId] ?? 0),
+                'pegawai_tanpa_sub_unit' => (int) ($tanpaSubPerUnit[$unitId] ?? 0),
                 'jadwal' => $jadwal,
             ];
         })->values();
@@ -367,6 +397,12 @@ class JadwalController extends Controller
                 'shift_id' => (int) $shiftId,
             ])
             ->values();
+
+        if ($jadwal->isEmpty()) {
+            throw ValidationException::withMessages([
+                'jadwal' => 'Pilih minimal satu hari kerja dan shift untuk template mingguan. Gunakan tombol Hapus untuk menghapus template.',
+            ]);
+        }
 
         if ($jadwal->contains(fn ($baris) => $baris['hari'] < 1 || $baris['hari'] > 7)
             || Shift::whereIn('id', $jadwal->pluck('shift_id'))

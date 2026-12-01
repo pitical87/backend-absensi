@@ -132,12 +132,53 @@ class UbahJadwalService
 
     public function jadwalMendatang(int $userId): array
     {
-        return JadwalShift::with('shift:id,kategori,jam_masuk,jam_pulang')
+        $user = User::find($userId);
+        if (! $user) {
+            return [];
+        }
+
+        $mulai = now()->toDateString();
+        $sampai = now()->copy()->addDays(self::HARI_KE_DEPAN)->toDateString();
+
+        $tersimpan = JadwalShift::with('shift:id,kategori,jam_masuk,jam_pulang')
             ->where('user_id', $userId)
-            ->whereBetween('tanggal_berlaku', [now()->toDateString(), now()->copy()->addDays(self::HARI_KE_DEPAN)->toDateString()])
+            ->whereBetween('tanggal_berlaku', [$mulai, $sampai])
             ->orderBy('tanggal_berlaku')
             ->get()
-            ->all();
+            ->keyBy(fn (JadwalShift $j) => Carbon::parse($j->tanggal_berlaku)->toDateString());
+
+        $peta = app(JadwalEfektifService::class)->petaUntukPegawai($user, $mulai, $sampai);
+        if ($peta === []) {
+            return [];
+        }
+
+        $shiftById = Shift::whereIn('id', array_values($peta))
+            ->get(['id', 'kategori', 'jam_masuk', 'jam_pulang'])
+            ->keyBy('id');
+
+        $hasil = [];
+        foreach ($peta as $tanggal => $shiftId) {
+            if ($tersimpan->has($tanggal)) {
+                $hasil[] = $tersimpan->get($tanggal);
+
+                continue;
+            }
+
+            $shift = $shiftById->get($shiftId);
+            if (! $shift) {
+                continue;
+            }
+
+            $virtual = new JadwalShift([
+                'user_id' => $userId,
+                'shift_id' => $shiftId,
+                'tanggal_berlaku' => $tanggal,
+            ]);
+            $virtual->setRelation('shift', $shift);
+            $hasil[] = $virtual;
+        }
+
+        return $hasil;
     }
 
     /**
@@ -153,7 +194,17 @@ class UbahJadwalService
             ->first();
 
         if (! $jadwal) {
-            return ['ok' => false, 'pesan' => 'Tidak ada jadwal pada tanggal tersebut.', 'pengajuan' => null];
+            $shiftEfektif = app(JadwalEfektifService::class)->shiftUntukTanggal($pemohon, $tanggal);
+            if (! $shiftEfektif) {
+                return ['ok' => false, 'pesan' => 'Tidak ada jadwal pada tanggal tersebut.', 'pengajuan' => null];
+            }
+
+            $jadwal = new JadwalShift([
+                'user_id' => $pemohon->id,
+                'shift_id' => $shiftEfektif->id,
+                'tanggal_berlaku' => $tanggal,
+            ]);
+            $jadwal->setRelation('shift', $shiftEfektif);
         }
 
         $shiftBaru = Shift::where('id', $shiftBaruId)->where('aktif', 1)->first();
@@ -174,7 +225,7 @@ class UbahJadwalService
             $pj = PengajuanJadwal::create([
                 'user_id'         => $pemohon->id,
                 'tanggal'         => \Carbon\Carbon::parse($jadwal->tanggal_berlaku)->format('Y-m-d'),
-                'jadwal_shift_id' => $jadwal->id,
+                'jadwal_shift_id' => $jadwal->exists ? $jadwal->id : null,
                 'shift_lama_id'   => $jadwal->shift_id,
                 'shift_baru_id'   => $shiftBaru->id,
                 'alasan'          => $alasan,
@@ -239,31 +290,70 @@ class UbahJadwalService
         $putusan = $putusan === 'setuju' ? 'Disetujui' : 'Ditolak';
 
         [$statusAkhir, $pesan] = DB::transaction(function () use ($pj, $putusan, $olehUserId, $catatan) {
-            $jsh = JadwalShift::lockForUpdate()->find($pj->jadwal_shift_id);
+            $tanggalStr = $pj->tanggal->format('Y-m-d');
+            $jsh = $pj->jadwal_shift_id
+                ? JadwalShift::lockForUpdate()->find($pj->jadwal_shift_id)
+                : JadwalShift::where('user_id', $pj->user_id)
+                    ->whereDate('tanggal_berlaku', $tanggalStr)
+                    ->lockForUpdate()
+                    ->first();
 
-            if ($putusan === 'Disetujui'
-                && (! $jsh || (int) $jsh->user_id !== (int) $pj->user_id || \Carbon\Carbon::parse($jsh->tanggal_berlaku)->format('Y-m-d') !== $pj->tanggal->format('Y-m-d'))) {
-                // Jadwal sasaran hilang/diubah admin saat pengajuan menunggu
-                $pj->update([
-                    'status'            => 'Ditolak',
-                    'diproses_oleh'     => $olehUserId,
-                    'catatan_keputusan' => trim(($catatan ? $catatan . ' — ' : '') . 'Jadwal tidak lagi tersedia.'),
-                    'diproses_pada'     => now(),
-                ]);
+            if ($putusan === 'Disetujui') {
+                if ($pj->jadwal_shift_id
+                    && (! $jsh || (int) $jsh->user_id !== (int) $pj->user_id || Carbon::parse($jsh->tanggal_berlaku)->format('Y-m-d') !== $tanggalStr)) {
+                    // Jadwal sasaran hilang/diubah admin saat pengajuan menunggu
+                    $pj->update([
+                        'status'            => 'Ditolak',
+                        'diproses_oleh'     => $olehUserId,
+                        'catatan_keputusan' => trim(($catatan ? $catatan . ' — ' : '') . 'Jadwal tidak lagi tersedia.'),
+                        'diproses_pada'     => now(),
+                    ]);
 
-                return ['Ditolak', 'Pengajuan ditolak otomatis karena jadwal sudah diubah/dihapus admin.'];
+                    return ['Ditolak', 'Pengajuan ditolak otomatis karena jadwal sudah diubah/dihapus admin.'];
+                }
+
+                if (! $pj->jadwal_shift_id && ! $jsh) {
+                    $pemohon = User::find($pj->user_id);
+                    $shiftEfektif = $pemohon
+                        ? app(JadwalEfektifService::class)->shiftUntukTanggal($pemohon, $tanggalStr)
+                        : null;
+                    if (! $shiftEfektif) {
+                        $pj->update([
+                            'status'            => 'Ditolak',
+                            'diproses_oleh'     => $olehUserId,
+                            'catatan_keputusan' => trim(($catatan ? $catatan . ' — ' : '') . 'Jadwal tidak lagi tersedia.'),
+                            'diproses_pada'     => now(),
+                        ]);
+
+                        return ['Ditolak', 'Pengajuan ditolak otomatis karena jadwal sudah diubah/dihapus admin.'];
+                    }
+                }
+            }
+
+            $jadwalShiftIdBaru = $pj->jadwal_shift_id;
+            if ($putusan === 'Disetujui') {
+                if ($jsh) {
+                    $jsh->update(['shift_id' => $pj->shift_baru_id, 'diubah_oleh' => $olehUserId]);
+                    $jadwalShiftIdBaru = $jsh->id;
+                } else {
+                    $jshBaru = JadwalShift::create([
+                        'user_id'         => $pj->user_id,
+                        'shift_id'        => $pj->shift_baru_id,
+                        'tanggal_berlaku' => $tanggalStr,
+                        'diubah_oleh'     => $olehUserId,
+                        'created_at'      => now(),
+                    ]);
+                    $jadwalShiftIdBaru = $jshBaru->id;
+                }
             }
 
             $pj->update([
                 'status'            => $putusan,
+                'jadwal_shift_id'   => $jadwalShiftIdBaru,
                 'diproses_oleh'     => $olehUserId,
                 'catatan_keputusan' => $catatan,
                 'diproses_pada'     => now(),
             ]);
-
-            if ($putusan === 'Disetujui' && $jsh) {
-                $jsh->update(['shift_id' => $pj->shift_baru_id, 'diubah_oleh' => $olehUserId]);
-            }
 
             return [$putusan, $putusan === 'Disetujui'
                 ? 'Pengajuan disetujui — jadwal pemohon telah diganti.'

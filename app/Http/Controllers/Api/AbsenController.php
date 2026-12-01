@@ -72,6 +72,7 @@ class AbsenController extends Controller
             'shift_kategori' => $shift?->kategori ?? null,
             'shift_jam_masuk' => $shift?->jam_masuk?->format('H:i'),
             'shift_jam_pulang' => $shift?->jam_pulang?->format('H:i'),
+            'shift_lintas_hari' => (bool) ($shift?->lintas_hari ?? false),
             'role' => $user->role,
             'profesi_nama' => $user->profesi?->nama,
         ];

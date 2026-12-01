@@ -59,6 +59,7 @@ trait HasPenggunaAktif
             'shift_kategori'        => $user->shift?->kategori,
             'shift_jam_masuk'       => $user->shift?->jam_masuk?->format('H:i'),
             'shift_jam_pulang'      => $user->shift?->jam_pulang?->format('H:i'),
+            'shift_lintas_hari'     => (bool) ($user->shift?->lintas_hari ?? false),
             'jabatan_nama'          => $user->jabatan?->nama,
             'jabatan_unit'          => $user->jabatanUnit,
             'seksi_pembina_nama'    => $user->seksiPembina?->nama,

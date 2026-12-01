@@ -251,4 +251,81 @@ class JadwalTemplateTest extends TestCase
             ->assertJsonPath('jadwal_pegawai.'.$bawahan->id.'.2026-12-02', $shiftMalam->id)
             ->assertJsonPath('jadwal_pegawai.'.$bawahan->id.'.2026-12-03', $shiftPagi->id);
     }
+
+    public function test_import_tetap_berhasil_untuk_nip_duplikat_dan_rumus_excel(): void
+    {
+        $atasan = User::create([
+            'nama_lengkap' => 'Atasan Uji',
+            'email' => 'atasan-dup@contoh.test',
+            'nip' => '198001012005011009',
+            'password_hash' => bcrypt('rahasia123'),
+            'role' => 'pegawai',
+            'status' => 'aktif',
+            'email_verified_at' => now(),
+        ]);
+
+        // Dua pegawai non-PNS dengan NIP placeholder sama ("0")
+        $pegawai1 = User::create([
+            'nama_lengkap' => 'Pegawai Kontrak A',
+            'email' => 'kontrak-a@contoh.test',
+            'nip' => '0',
+            'password_hash' => bcrypt('rahasia123'),
+            'role' => 'pegawai',
+            'status' => 'aktif',
+            'email_verified_at' => now(),
+        ]);
+
+        $pegawai2 = User::create([
+            'nama_lengkap' => 'Pegawai Kontrak B',
+            'email' => 'kontrak-b@contoh.test',
+            'nip' => '0',
+            'password_hash' => bcrypt('rahasia123'),
+            'role' => 'pegawai',
+            'status' => 'aktif',
+            'email_verified_at' => now(),
+        ]);
+
+        AtasanLangsung::create(['user_id' => $pegawai1->id, 'atasan_id' => $atasan->id]);
+        AtasanLangsung::create(['user_id' => $pegawai2->id, 'atasan_id' => $atasan->id]);
+
+        $shiftPagi = Shift::create([
+            'kategori' => 'Pagi',
+            'jam_masuk' => '07:30:00',
+            'jam_pulang' => '14:00:00',
+            'aktif' => true,
+        ]);
+
+        $token = $this->buatToken($atasan);
+        $download = $this->withCredentials()
+            ->withUnencryptedCookie('auth_token', $token)
+            ->get('/api/mobile/jadwal/template?bulan=12&tahun=2026');
+        $download->assertOk();
+
+        $spreadsheet = IOFactory::load($download->getFile()->getPathname());
+        $sheet = $spreadsheet->getSheetByName('Jadwal');
+        // Baris 2 = Atasan Uji, Baris 3 = Pegawai Kontrak A, Baris 4 = Pegawai Kontrak B
+        $sheet->setCellValue('D3', 'Pagi = 07:30 - 14:00');
+        // Pegawai Kontrak B menyalin shift pakai rumus Excel (=D3)
+        $sheet->setCellValue('D4', '=D3');
+
+        $tempXlsx = tempnam(sys_get_temp_dir(), 'upload_dup_').'.xlsx';
+        IOFactory::createWriter($spreadsheet, 'Xlsx')->save($tempXlsx);
+
+        $hasil = app(JadwalImportService::class)->impor($tempXlsx, 12, 2026, (int) $atasan->id);
+        @unlink($tempXlsx);
+
+        $this->assertSame(3, $hasil['sukses']);
+        $this->assertSame(2, $hasil['entri']);
+        $this->assertEmpty($hasil['galat']);
+        $this->assertDatabaseHas('jadwal_shift', [
+            'user_id' => $pegawai1->id,
+            'tanggal_berlaku' => '2026-12-01',
+            'shift_id' => $shiftPagi->id,
+        ]);
+        $this->assertDatabaseHas('jadwal_shift', [
+            'user_id' => $pegawai2->id,
+            'tanggal_berlaku' => '2026-12-01',
+            'shift_id' => $shiftPagi->id,
+        ]);
+    }
 }

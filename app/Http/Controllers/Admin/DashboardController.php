@@ -56,7 +56,7 @@ class DashboardController extends Controller
 
         $belum = max(0, $totalPegawai - $hadir - $izinHariIni);
 
-        $terbaru = Absensi::select('absensi.*', 'u.nama_lengkap', 'uk.nama AS unit_nama', 'su.nama AS sub_nama',
+        $terbaruRows = Absensi::select('absensi.*', 'u.nama_lengkap', 'u.sub_unit_id', 'uk.nama AS unit_nama', 'su.nama AS sub_nama',
                      's.kategori AS shift_kategori', 's.jam_masuk AS shift_masuk', 's.jam_pulang AS shift_pulang')
             ->join('users as u', 'u.id', '=', 'absensi.user_id')
             ->leftJoin('unit_kerja as uk', 'uk.id', '=', 'u.unit_kerja_id')
@@ -68,7 +68,26 @@ class DashboardController extends Controller
             ->leftJoin('shift as s', 's.id', '=', 'js.shift_id')
             ->whereDate('absensi.tanggal', $hariIni)
             ->orderBy('absensi.waktu_masuk', 'DESC')->limit(12)
-            ->get()->all();
+            ->get();
+
+        if ($terbaruRows->contains(fn ($r) => ! $r->shift_kategori)) {
+            $terbaruUsers = User::whereIn('id', $terbaruRows->pluck('user_id')->unique())
+                ->get(['id', 'sub_unit_id']);
+            $shiftEfektif = app(\App\Services\JadwalEfektifService::class)
+                ->shiftsUntukPegawai($terbaruUsers, $hariIni);
+            foreach ($terbaruRows as $row) {
+                if ($row->shift_kategori) {
+                    continue;
+                }
+                $shift = $shiftEfektif[(int) $row->user_id] ?? null;
+                if ($shift) {
+                    $row->shift_kategori = $shift->kategori;
+                    $row->shift_masuk = $shift->jam_masuk?->format('H:i:s');
+                    $row->shift_pulang = $shift->jam_pulang?->format('H:i:s');
+                }
+            }
+        }
+        $terbaru = $terbaruRows->all();
 
         $mulaiBulan = now()->startOfMonth()->toDateString();
 
@@ -311,6 +330,29 @@ class DashboardController extends Controller
             ->where('absensi.tanggal', '>=', $mulaiBulan)
             ->where('absensi.tanggal', '<=', $hariIni)
             ->get();
+
+        if ($baris->contains(fn ($b) => ! $b->shift_masuk || ! $b->shift_pulang)) {
+            $usersLewat = User::whereIn('id', $baris->pluck('user_id')->unique())
+                ->get(['id', 'sub_unit_id']);
+            $jadwalEfektif = app(\App\Services\JadwalEfektifService::class)
+                ->petaUntukBanyakPegawai($usersLewat, $mulaiBulan, $hariIni);
+            $shiftById = \App\Models\Shift::whereIn('id', collect($jadwalEfektif)->flatten()->unique())
+                ->get()
+                ->keyBy('id');
+
+            foreach ($baris as $b) {
+                if ($b->shift_masuk && $b->shift_pulang) {
+                    continue;
+                }
+                $tgl = $b->tanggal->format('Y-m-d');
+                $shift = $shiftById->get($jadwalEfektif[(int) $b->user_id][$tgl] ?? null);
+                if ($shift) {
+                    $b->shift_kategori = $shift->kategori;
+                    $b->shift_masuk = $shift->jam_masuk?->format('H:i:s');
+                    $b->shift_pulang = $shift->jam_pulang?->format('H:i:s');
+                }
+            }
+        }
 
         $toleransi = 20;
         $datangAwal  = [];
