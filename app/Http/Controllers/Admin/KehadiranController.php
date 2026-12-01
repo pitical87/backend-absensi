@@ -641,7 +641,7 @@ class KehadiranController extends Controller
     {        $waktuMasuk = new DateTime($tanggal.' '.$jamMasuk);
         $waktuPulang = $jamPulang !== '' ? new DateTime($tanggal.' '.$jamPulang) : null;
 
-        $isDokter = User::find($userId)?->profesi?->nama === 'Dokter';
+        $isDokter = is_profesi_dokter(User::find($userId)?->profesi?->nama);
 
         $user = User::find($userId);
         $shift = $user

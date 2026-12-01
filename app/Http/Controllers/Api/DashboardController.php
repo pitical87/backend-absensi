@@ -34,7 +34,7 @@ class DashboardController extends Controller
     ): JsonResponse {
         $user = $req->get('user');
         $user->loadMissing('profesi');
-        $isDokter = strtolower((string) ($user->profesi?->nama ?? '')) === 'dokter';
+        $isDokter = is_profesi_dokter($user->profesi?->nama);
 
         $status = $isDokter
             ? null

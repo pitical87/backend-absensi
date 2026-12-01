@@ -559,6 +559,17 @@ if (! function_exists('hari_libur_tetap')) {
     }
 }
 
+if (! function_exists('is_profesi_dokter')) {
+    /**
+     * Kenali seluruh variasi profesi dokter (mis. "Dokter", "Dokter Spesialis",
+     * "Dokter Umum", "Dokter Gigi") dengan batas kata agar tidak salah cocok.
+     */
+    function is_profesi_dokter(?string $nama): bool
+    {
+        return (bool) preg_match('/\bdokter\b/i', trim((string) $nama));
+    }
+}
+
 if (! function_exists('pastikan_libur_tetap')) {
     function pastikan_libur_tetap(int $tahun): void
     {

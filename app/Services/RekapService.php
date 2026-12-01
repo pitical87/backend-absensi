@@ -49,7 +49,7 @@ class RekapService
         $jadwalSet = $user
             ? app(JadwalEfektifService::class)->petaUntukPegawai($user, $awal, $akhir)
             : [];
-        $isDokter = $user?->profesi?->nama === 'Dokter';
+        $isDokter = is_profesi_dokter($user?->profesi?->nama);
 
         $absCollection = Absensi::where('user_id', $userId)
             ->where('tanggal', '>=', $awal)

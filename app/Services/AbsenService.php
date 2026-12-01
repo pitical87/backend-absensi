@@ -30,7 +30,7 @@ class AbsenService
             return $galat;
         }
 
-        $isDokter = ($u['profesi_nama'] ?? '') === 'Dokter';
+        $isDokter = is_profesi_dokter($u['profesi_nama'] ?? null);
 
         $jadwalMasuk = null;
         $selisih = null;
@@ -307,7 +307,7 @@ class AbsenService
             return $galat;
         }
 
-        $isDokter = ($u['profesi_nama'] ?? '') === 'Dokter';
+        $isDokter = is_profesi_dokter($u['profesi_nama'] ?? null);
 
         $rec = Absensi::where('user_id', $u['id'])->whereNull('waktu_pulang')
             ->orderBy('waktu_masuk', 'DESC')->first();

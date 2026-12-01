@@ -378,7 +378,7 @@ class LupaAbsenService
                     $waktuPulang->modify('+1 day');
                 }
 
-                $isDokter = $pemohon->profesi?->nama === 'Dokter';
+                $isDokter = is_profesi_dokter($pemohon->profesi?->nama);
                 $totalMenit = $isDokter
                     ? null
                     : max(0, (int) floor(($waktuPulang->getTimestamp() - $waktuMasuk->getTimestamp()) / 60));

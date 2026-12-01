@@ -392,7 +392,7 @@ class FingerImportService
 
     private function bangunData(User $user, string $tanggal, ?string $waktuMasuk, ?string $waktuPulang): array
     {
-        $isDokter = $user->profesi?->nama === 'Dokter';
+        $isDokter = is_profesi_dokter($user->profesi?->nama);
         $shift = app(JadwalEfektifService::class)->shiftUntukTanggal($user, $tanggal);
 
         $waktuMasukDt = $waktuMasuk ? new DateTime($tanggal.' '.$waktuMasuk) : null;
