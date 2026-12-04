@@ -38,6 +38,7 @@ Route::prefix('mobile')->group(function (){
         Route::post('mapping-simrs', [ProfilController::class, 'simpanMappingSimrs']);
 
         // Data SIMRS (khusus Dokter / Dokter Spesialis)
+        Route::get('simrs/ringkasan', [SimrsDokterController::class, 'ringkasan']);
         Route::get('simrs/poli-hari-ini', [SimrsDokterController::class, 'poliHariIni']);
         Route::get('simrs/pasien-ranap', [SimrsDokterController::class, 'pasienRanap']);
         Route::get('simrs/konsultasi-medik', [SimrsDokterController::class, 'konsultasiMedik']);

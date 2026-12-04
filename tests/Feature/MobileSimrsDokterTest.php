@@ -49,6 +49,7 @@ class MobileSimrsDokterTest extends TestCase
     {
         $perawat = $this->buatUser('Perawat', ['nama_lengkap' => 'Ns. Budi']);
 
+        $this->sebagai($perawat)->getJson('/api/mobile/simrs/ringkasan')->assertStatus(403);
         $this->sebagai($perawat)->getJson('/api/mobile/simrs/poli-hari-ini')->assertStatus(403);
         $this->sebagai($perawat)->getJson('/api/mobile/simrs/pasien-ranap')->assertStatus(403);
         $this->sebagai($perawat)->getJson('/api/mobile/simrs/konsultasi-medik')->assertStatus(403);
@@ -62,6 +63,14 @@ class MobileSimrsDokterTest extends TestCase
     public function test_dokter_belum_mapping_simrs_mendapat_peringatan(): void
     {
         $dokter = $this->buatUser('Dokter Spesialis', ['nama_lengkap' => 'dr. Ani, Sp.PD']);
+
+        $this->sebagai($dokter)
+            ->getJson('/api/mobile/simrs/ringkasan')
+            ->assertOk()
+            ->assertJson([
+                'sukses' => false,
+                'belum_mapping' => true,
+            ]);
 
         $this->sebagai($dokter)
             ->getJson('/api/mobile/simrs/poli-hari-ini')
@@ -97,6 +106,15 @@ class MobileSimrsDokterTest extends TestCase
         ]);
 
         $mockSimrs = Mockery::mock(SimrsService::class);
+        $mockSimrs->shouldReceive('ringkasanDokter')
+            ->once()
+            ->with('D079')
+            ->andReturn([
+                'sukses' => true,
+                'poli_belum' => 1,
+                'pasien_ranap' => 1,
+                'konsultasi_belum' => 1,
+            ]);
         $mockSimrs->shouldReceive('poliHariIni')
             ->once()
             ->with('D079', null)
@@ -206,6 +224,16 @@ class MobileSimrsDokterTest extends TestCase
             ]);
 
         $this->app->instance(SimrsService::class, $mockSimrs);
+
+        $this->sebagai($dokter)
+            ->getJson('/api/mobile/simrs/ringkasan')
+            ->assertOk()
+            ->assertJson([
+                'sukses' => true,
+                'poli_belum' => 1,
+                'pasien_ranap' => 1,
+                'konsultasi_belum' => 1,
+            ]);
 
         $this->sebagai($dokter)
             ->getJson('/api/mobile/simrs/poli-hari-ini')

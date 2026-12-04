@@ -629,6 +629,81 @@ class SimrsService
         }
     }
 
+    /**
+     * Ambil ringkasan angka badge untuk card Data SIMRS dokter:
+     * - poli_belum: jumlah pasien reg_periksa hari ini dengan stts = 'Belum'
+     * - pasien_ranap: jumlah pasien kamar_inap aktif sesuai dpjp_ranap dokter
+     * - konsultasi_belum: jumlah konsultasi_medik yang belum dijawab dalam 1 minggu terakhir (7 hari)
+     *
+     * @return array{sukses: bool, pesan?: string, poli_belum?: int, pasien_ranap?: int, konsultasi_belum?: int}
+     */
+    public function ringkasanDokter(string $kdDokter, ?string $tanggal = null): array
+    {
+        $kdDokter = trim($kdDokter);
+        if ($kdDokter === '') {
+            return ['sukses' => false, 'pesan' => 'Akun Anda belum terMapping ke SIMRS.'];
+        }
+
+        $tanggal = $tanggal && preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal)
+            ? $tanggal
+            : now()->toDateString();
+
+        $batasSeminggu = now()->subDays(7)->startOfDay()->format('Y-m-d H:i:s');
+
+        try {
+            $pdo = $this->pdo();
+
+            $stmtPoli = $pdo->prepare(
+                "SELECT COUNT(*)
+                 FROM reg_periksa
+                 WHERE tgl_registrasi = :tanggal
+                   AND kd_dokter = :kd_dokter
+                   AND stts = 'Belum'"
+            );
+            $stmtPoli->bindValue(':tanggal', $tanggal);
+            $stmtPoli->bindValue(':kd_dokter', $kdDokter);
+            $stmtPoli->execute();
+            $poliBelum = (int) $stmtPoli->fetchColumn();
+
+            $stmtRanap = $pdo->prepare(
+                "SELECT COUNT(*)
+                 FROM kamar_inap ki
+                 INNER JOIN dpjp_ranap dr ON dr.no_rawat = ki.no_rawat
+                 WHERE ki.tgl_keluar = '0000-00-00'
+                   AND ki.jam_keluar = '00:00:00'
+                   AND ki.stts_pulang = '-'
+                   AND dr.kd_dokter = :kd_dokter"
+            );
+            $stmtRanap->bindValue(':kd_dokter', $kdDokter);
+            $stmtRanap->execute();
+            $pasienRanap = (int) $stmtRanap->fetchColumn();
+
+            $stmtKonsul = $pdo->prepare(
+                'SELECT COUNT(*)
+                 FROM konsultasi_medik km
+                 LEFT JOIN jawaban_konsultasi_medik jkm ON jkm.no_permintaan = km.no_permintaan
+                 WHERE km.kd_dokter_dikonsuli = :kd_dokter
+                   AND jkm.no_permintaan IS NULL
+                   AND km.tanggal >= :mulai'
+            );
+            $stmtKonsul->bindValue(':kd_dokter', $kdDokter);
+            $stmtKonsul->bindValue(':mulai', $batasSeminggu);
+            $stmtKonsul->execute();
+            $konsultasiBelum = (int) $stmtKonsul->fetchColumn();
+
+            return [
+                'sukses' => true,
+                'poli_belum' => $poliBelum,
+                'pasien_ranap' => $pasienRanap,
+                'konsultasi_belum' => $konsultasiBelum,
+            ];
+        } catch (Throwable $e) {
+            Log::warning('Ambil ringkasan Data SIMRS dokter gagal: '.$e->getMessage());
+
+            return ['sukses' => false, 'pesan' => 'Gagal terhubung ke database SIMRS. Periksa konfigurasi koneksi.'];
+        }
+    }
+
     private function pdo(): PDO
     {
         if ($this->pdo instanceof PDO) {

@@ -12,6 +12,21 @@ use Illuminate\Http\Request;
 class SimrsDokterController extends Controller
 {
     /**
+     * GET /api/mobile/simrs/ringkasan
+     * Ringkasan badge: pasien poli belum hari ini, jumlah pasien ranap aktif,
+     * dan konsultasi medik belum dijawab dalam 1 minggu terakhir.
+     */
+    public function ringkasan(Request $req, SimrsService $simrs): JsonResponse
+    {
+        [$error, $kdDokter] = $this->validasiDokterDanMapping($req);
+        if ($error !== null) {
+            return $error;
+        }
+
+        return response()->json($simrs->ringkasanDokter($kdDokter));
+    }
+
+    /**
      * GET /api/mobile/simrs/poli-hari-ini
      * Daftar pasien poliklinik hari ini dari tabel reg_periksa untuk dokter termapping.
      */
