@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\NotifikasiController;
 use App\Http\Controllers\Api\PerubahanJadwalController;
 use App\Http\Controllers\Api\ProfilController;
 use App\Http\Controllers\Api\RekapController;
+use App\Http\Controllers\Api\SimrsDokterController;
 use App\Http\Controllers\Api\V1Controller;
 use App\Http\Controllers\Api\VerifikasiEmailController;
 use Illuminate\Support\Facades\Route;
@@ -35,6 +36,12 @@ Route::prefix('mobile')->group(function (){
         Route::get('mapping-simrs/tes', [ProfilController::class, 'tesMappingSimrs']);
         Route::get('mapping-simrs/cek', [ProfilController::class, 'cekSimrsId']);
         Route::post('mapping-simrs', [ProfilController::class, 'simpanMappingSimrs']);
+
+        // Data SIMRS (khusus Dokter / Dokter Spesialis)
+        Route::get('simrs/poli-hari-ini', [SimrsDokterController::class, 'poliHariIni']);
+        Route::get('simrs/pasien-ranap', [SimrsDokterController::class, 'pasienRanap']);
+        Route::get('simrs/konsultasi-medik', [SimrsDokterController::class, 'konsultasiMedik']);
+        Route::post('simrs/konsultasi-medik/jawab', [SimrsDokterController::class, 'jawabKonsultasiMedik']);
 
         // Verifikasi email
         Route::get('verifikasi-email',[VerifikasiEmailController::class, 'status']);
