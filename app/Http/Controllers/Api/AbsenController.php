@@ -13,7 +13,9 @@ use Illuminate\Support\Facades\Cache;
 
 class AbsenController extends Controller
 {
-    private const NONCE_TTL_DETIK = 180;
+    private const NONCE_TTL_DETIK = 300;
+
+    private const IDEM_TTL_DETIK = 300;
 
     public function __construct(
         private AbsenService $absenService
@@ -47,6 +49,11 @@ class AbsenController extends Controller
         return 'absen_sesi:'.$userId.':'.$nonce;
     }
 
+    private function kunciIdempotensi(int $userId, string $tipe, string $clientRequestId): string
+    {
+        return 'absen_idem:'.$userId.':'.$tipe.':'.$clientRequestId;
+    }
+
     public function absen(Request $req): JsonResponse
     {
         $user = $req->get('user');
@@ -62,6 +69,20 @@ class AbsenController extends Controller
                 'sukses' => false,
                 'pesan' => 'data tidak lengkap!!!',
             ], 422);
+        }
+
+        // Idempotensi per-(user, tipe, client_request_id): jika percobaan pertama
+        // sebenarnya sudah tersimpan di server namun respons HTTP putus/timeout di
+        // jaringan lambat, retry klien langsung menerima hasil sukses sebelumnya
+        // tanpa duplikasi sesi dan tanpa memicu Anomali Berat palsu.
+        $clientRequestId = trim((string) $req->input('client_request_id', ''));
+        $idempotencyKey = null;
+        if ($clientRequestId !== '' && preg_match('/^[a-zA-Z0-9_-]{16,64}$/', $clientRequestId)) {
+            $idempotencyKey = $this->kunciIdempotensi((int) $user->id, $tipe, $clientRequestId);
+            $cachedPayload = Cache::get($idempotencyKey);
+            if (is_array($cachedPayload)) {
+                return response()->json($cachedPayload);
+            }
         }
 
         $shift = $user->shift;
@@ -127,9 +148,18 @@ class AbsenController extends Controller
             $nonceValid
         );
 
-        return $tipe === 'datang' ?
+        $response = $tipe === 'datang' ?
             $this->absenService->absenDatang($u, $lat, $lng, $akurasi, $now, $fileFoto, $flagAnomali, $alasanAnomali, $anomaliBerat)
             : $this->absenService->absenPulang($u, $lat, $lng, $akurasi, $now, $fileFoto, $flagAnomali, $alasanAnomali, $anomaliBerat);
+
+        if ($idempotencyKey !== null && $response instanceof JsonResponse) {
+            $payload = $response->getData(true);
+            if (is_array($payload) && ($payload['sukses'] ?? false) === true) {
+                Cache::put($idempotencyKey, $payload, now()->addSeconds(self::IDEM_TTL_DETIK));
+            }
+        }
+
+        return $response;
     }
 
     public function status(Request $req): JsonResponse
