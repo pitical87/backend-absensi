@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AtasanLangsung;
+use App\Models\HariLibur;
 use App\Models\JadwalShift;
 use App\Models\JadwalTemplateMingguan;
 use App\Models\Shift;
@@ -11,9 +13,13 @@ use App\Models\User;
 use App\Services\AtasanLangsungService;
 use App\Services\JadwalImportService;
 use App\Services\JadwalTemplateService;
+use App\Services\ParafQrService;
 use Carbon\Carbon;
+use Dompdf\Dompdf;
+use Dompdf\Options;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -122,6 +128,177 @@ class JadwalController extends Controller
             'periode' => ['bulan' => $bulan, 'tahun' => $tahun, 'label' => (BULAN_ID[$bulan] ?? $bulan).' '.$tahun],
             'data' => $this->jadwalRentang($user, $awal, $akhir),
         ]);
+    }
+
+    public function jadwalSayaPdf(Request $req, ParafQrService $parafQr): Response|JsonResponse
+    {
+        $user = $req->get('user');
+        $bulan = (int) ($req->query('bulan') ?: now()->month);
+        $tahun = (int) ($req->query('tahun') ?: now()->year);
+
+        if ($bulan < 1 || $bulan > 12 || $tahun < 2000 || $tahun > (int) now()->year + 1) {
+            return response()->json([
+                'sukses' => false,
+                'pesan' => 'Parameter bulan/tahun tidak valid.',
+            ], 422);
+        }
+
+        $pegawai = User::with(['unitKerja', 'subUnit', 'jabatan', 'profesi'])
+            ->find((int) $user->id);
+
+        if (! $pegawai) {
+            return response()->json([
+                'sukses' => false,
+                'pesan' => 'Pegawai tidak ditemukan.',
+            ], 404);
+        }
+
+        $hariDalamBulan = (int) Carbon::createFromDate($tahun, $bulan, 1)->daysInMonth;
+        $awal = sprintf('%04d-%02d-01', $tahun, $bulan);
+        $akhir = sprintf('%04d-%02d-%02d', $tahun, $bulan, $hariDalamBulan);
+
+        pastikan_libur_tetap($tahun);
+        $liburMap = [];
+        foreach (HariLibur::where('tanggal', '>=', $awal)->where('tanggal', '<=', $akhir)->get() as $libur) {
+            $liburMap[$libur->tanggal->format('Y-m-d')] = $libur->keterangan ?: 'Hari Libur';
+        }
+
+        $peta = app(\App\Services\JadwalEfektifService::class)
+            ->petaUntukPegawai($pegawai, $awal, $akhir);
+        $shiftById = Shift::whereIn('id', array_values($peta))
+            ->get()
+            ->keyBy('id');
+
+        $baris = [];
+        $totalMasuk = 0;
+        $totalLibur = 0;
+        $hitungShift = [];
+
+        for ($hari = 1; $hari <= $hariDalamBulan; $hari++) {
+            $tgl = sprintf('%04d-%02d-%02d', $tahun, $bulan, $hari);
+            $carbon = Carbon::createFromDate($tahun, $bulan, $hari);
+            $isMinggu = $carbon->dayOfWeek === Carbon::SUNDAY;
+            $hariTanggal = HARI_ID[(int) $carbon->dayOfWeek].', '.$carbon->format('d/m/Y');
+
+            $shift = isset($peta[$tgl]) ? $shiftById->get($peta[$tgl]) : null;
+            $ketLibur = $liburMap[$tgl] ?? '';
+
+            if ($shift) {
+                $totalMasuk++;
+                $kat = (string) $shift->kategori;
+                $hitungShift[$kat] = ($hitungShift[$kat] ?? 0) + 1;
+                $ket = $ketLibur !== '' ? $ketLibur : ($shift->lintas_hari ? 'Lintas hari' : '');
+
+                $baris[] = [
+                    'no' => $hari,
+                    'hari_tanggal' => $hariTanggal,
+                    'minggu' => $isMinggu,
+                    'shift' => $kat,
+                    'jam_masuk' => Carbon::parse($shift->jam_masuk)->format('H:i'),
+                    'jam_pulang' => Carbon::parse($shift->jam_pulang)->format('H:i'),
+                    'ket' => $ket,
+                ];
+            } else {
+                $totalLibur++;
+                $baris[] = [
+                    'no' => $hari,
+                    'hari_tanggal' => $hariTanggal,
+                    'minggu' => $isMinggu,
+                    'shift' => '-',
+                    'jam_masuk' => '-',
+                    'jam_pulang' => '-',
+                    'ket' => $ketLibur !== '' ? $ketLibur : 'Libur / Tidak terjadwal',
+                ];
+            }
+        }
+
+        $rincianParts = [];
+        foreach ($hitungShift as $kat => $jumlah) {
+            $rincianParts[] = "{$kat}: {$jumlah}";
+        }
+
+        $atasanId = AtasanLangsung::where('user_id', (int) $pegawai->id)
+            ->where('atasan_id', '!=', (int) $pegawai->id)
+            ->value('atasan_id');
+        $atasanUser = $atasanId ? User::find((int) $atasanId) : null;
+
+        $instansiDefault = strtoupper((string) pengaturan('nama_instansi', 'RSUD MERAUKE'));
+        $unitKerja = $pegawai->subUnit?->nama
+            ?? $pegawai->unitKerja?->nama
+            ?? $instansiDefault;
+        $jabatan = $pegawai->jabatan?->nama
+            ?? $pegawai->profesi?->nama
+            ?? '-';
+
+        $logoKiri = $this->gambarKeDataUri(public_path('assets/img/kop-kabupaten-merauke.png'));
+        $logoKanan = $this->gambarKeDataUri(public_path('assets/img/kop-rsud-merauke.png'));
+        $namaBulan = BULAN_ID[$bulan] ?? (string) $bulan;
+
+        $html = view('pdf.jadwal_shift_pribadi', [
+            'pegawai' => [
+                'nama' => (string) $pegawai->nama_lengkap,
+                'nip' => (string) ($pegawai->nip ?? ''),
+                'pangkat_gol' => (string) ($pegawai->pangkat_gol ?? '-'),
+                'jabatan' => (string) $jabatan,
+                'unit_kerja' => (string) $unitKerja,
+                'qr_paraf' => $parafQr->qrDataUri((int) $pegawai->id),
+            ],
+            'atasan' => [
+                'nama' => (string) ($atasanUser?->nama_lengkap ?? ''),
+                'nip' => (string) ($atasanUser?->nip ?? ''),
+            ],
+            'baris' => $baris,
+            'ringkasan' => [
+                'total_masuk' => $totalMasuk,
+                'total_libur' => $totalLibur,
+                'rincian_shift' => implode(', ', $rincianParts),
+            ],
+            'bulan' => $bulan,
+            'tahun' => $tahun,
+            'namaBulan' => $namaBulan,
+            'tanggalCetak' => tgl_id(now()->format('Y-m-d'), false),
+            'logoKiri' => $logoKiri,
+            'logoKanan' => $logoKanan,
+        ])->render();
+
+        $options = new Options;
+        $options->set('isHtml5ParserEnabled', true);
+        $options->set('defaultFont', 'Helvetica');
+
+        $dompdf = new Dompdf($options);
+        $dompdf->loadHtml($html);
+        $dompdf->setPaper('A4', 'portrait');
+
+        @set_time_limit(120);
+        ini_set('memory_limit', '256M');
+        $dompdf->render();
+
+        catat_aktivitas(
+            'Cetak Jadwal Shift Pribadi',
+            sprintf('%s mengunduh PDF jadwal %s %d', $pegawai->nama_lengkap, $namaBulan, $tahun),
+            (int) $pegawai->id
+        );
+
+        $namaFile = sprintf('jadwal-shift-%04d-%02d.pdf', $tahun, $bulan);
+
+        return response($dompdf->output(), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="'.$namaFile.'"',
+        ]);
+    }
+
+    private function gambarKeDataUri(string $path): ?string
+    {
+        if (! is_file($path)) {
+            return null;
+        }
+
+        $isi = file_get_contents($path);
+        if ($isi === false) {
+            return null;
+        }
+
+        return 'data:image/png;base64,'.base64_encode($isi);
     }
 
     /**

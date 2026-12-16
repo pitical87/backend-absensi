@@ -79,6 +79,7 @@ Route::prefix('mobile')->group(function (){
         Route::get('jadwal/hari-ini', [JadwalController::class, 'jadwalHariIni']);
         Route::get('jadwal/mingguan', [JadwalController::class, 'jadwalMingguan']);
         Route::get('jadwal/bulanan', [JadwalController::class, 'jadwalBulanan']);
+        Route::get('jadwal/pdf', [JadwalController::class, 'jadwalSayaPdf']);
         Route::get('jadwal/kelola', [JadwalController::class, 'kelola']);
         Route::post('jadwal/kelola/unit', [JadwalController::class, 'simpanUnit']);
         Route::post('jadwal/kelola/template-mingguan', [JadwalController::class, 'simpanTemplateMingguan']);
