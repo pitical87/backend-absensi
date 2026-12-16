@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Services\AtasanLangsungService;
+use App\Services\JadwalEfektifService;
 use App\Services\LupaAbsenService;
 use App\Services\RekapService;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -30,7 +32,8 @@ class DashboardController extends Controller
         RekapController $rekapController,
         RekapService $rekapService,
         LupaAbsenService $lupaAbsenService,
-        AtasanLangsungService $atasanService
+        AtasanLangsungService $atasanService,
+        JadwalEfektifService $jadwalEfektifService
     ): JsonResponse {
         $user = $req->get('user');
         $user->loadMissing('profesi');
@@ -40,6 +43,22 @@ class DashboardController extends Controller
             ? null
             : $absenController->status($req)->getData(true);
         $jadwal = $jadwalController->jadwal($req)->getData(true);
+        $besok = now()->addDay()->toDateString();
+        $shiftBesok = $isDokter
+            ? null
+            : $jadwalEfektifService->shiftUntukTanggal($user, $besok);
+        $jadwalBesok = $isDokter
+            ? null
+            : [
+                'sukses' => true,
+                'tanggal' => $besok,
+                'shift' => $shiftBesok ? [
+                    'id' => $shiftBesok->id,
+                    'kategori' => $shiftBesok->kategori,
+                    'jam_masuk' => Carbon::parse($shiftBesok->jam_masuk)->format('H:i'),
+                    'jam_pulang' => Carbon::parse($shiftBesok->jam_pulang)->format('H:i'),
+                ] : null,
+            ];
         $riwayat = $absenController->riwayatAbsensi($req)->getData(true);
         $izinToday = $izinController->getTodayIzin($req)->getData(true);
         $lupaAbsen = $lupaAbsenController->cek($req, $lupaAbsenService)->getData(true);
@@ -80,6 +99,7 @@ class DashboardController extends Controller
             'sukses' => true,
             'status' => $status,
             'jadwal' => $jadwal,
+            'jadwal_besok' => $jadwalBesok,
             'riwayat' => $riwayat,
             'izin_today' => $izinToday,
             'lupa_absen' => $lupaAbsen,
