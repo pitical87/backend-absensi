@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Absensi;
 use App\Models\ApiToken;
 use App\Models\Keterlambatan;
+use App\Models\Logbook;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -244,5 +245,79 @@ class PegawaiTeladanTest extends TestCase
         $this->assertSame($pegX->id, $daftar[2]['pegawai_id']);
         $this->assertSame(2, $daftar[2]['tepat_waktu_masuk']);
         $this->assertEquals(30.0, $daftar[2]['total_jam_kerja']);
+    }
+
+    public function test_urutan_keempat_dihitung_dari_kelengkapan_logbook_harian(): void
+    {
+        Cache::flush();
+
+        $unitId = DB::table('unit_kerja')->insertGetId(['nama' => 'Laboratorium', 'punya_sub' => 0]);
+
+        // Semua 3 pegawai sama persis pada aturan 1-3:
+        // rata_bintang = 5.00, tepat_waktu_masuk = 3x, total_menit_kerja = 1440 (24 jam)
+        $pegLengkap = $this->buatPegawai('Pegawai Logbook Lengkap', 'lb1@example.com', $unitId);
+        $pegSebagian = $this->buatPegawai('Pegawai Logbook Sebagian', 'lb2@example.com', $unitId);
+        $pegKosong = $this->buatPegawai('Pegawai Tanpa Logbook', 'lb3@example.com', $unitId);
+
+        foreach ([$pegLengkap, $pegSebagian, $pegKosong] as $peg) {
+            $this->catatHari($peg, '2026-12-01', 5.0, 480, 0);
+            $this->catatHari($peg, '2026-12-02', 5.0, 480, 0);
+            $this->catatHari($peg, '2026-12-03', 5.0, 480, 0);
+        }
+
+        // Pegawai Lengkap: minimal 1 logbook di SEMUA 3 hari (3/3)
+        foreach (['2026-12-01', '2026-12-02', '2026-12-03'] as $tgl) {
+            Logbook::create([
+                'user_id' => $pegLengkap->id,
+                'tanggal' => $tgl,
+                'jam' => '10:00:00',
+                'isi' => 'Kegiatan harian',
+            ]);
+        }
+
+        // Pegawai Sebagian: spam 4 logbook di tgl 01, 1 di tgl 02, 0 di tgl 03 => tetap dihitung 2/3 hari!
+        for ($i = 0; $i < 4; $i++) {
+            Logbook::create([
+                'user_id' => $pegSebagian->id,
+                'tanggal' => '2026-12-01',
+                'jam' => '09:0'.$i.':00',
+                'isi' => 'Kegiatan banyak hari 1',
+            ]);
+        }
+        Logbook::create([
+            'user_id' => $pegSebagian->id,
+            'tanggal' => '2026-12-02',
+            'jam' => '10:00:00',
+            'isi' => 'Kegiatan hari 2',
+        ]);
+
+        $rawToken = bin2hex(random_bytes(32));
+        ApiToken::create([
+            'user_id' => $pegLengkap->id,
+            'token' => ApiToken::hashToken($rawToken),
+            'expires_at' => now()->addDays(7),
+            'last_aktivitas' => now(),
+        ]);
+
+        $res = $this->withCredentials()
+            ->withUnencryptedCookie('auth_token', $rawToken)
+            ->getJson('/api/mobile/pegawai-teladan?bulan=12&tahun=2026');
+
+        $res->assertOk();
+        $daftar = $res->json('daftar');
+
+        $this->assertCount(3, $daftar);
+        // Urutan wajib: Lengkap (3/3) -> Sebagian (2/3) -> Kosong (0/3)
+        $this->assertSame($pegLengkap->id, $daftar[0]['pegawai_id']);
+        $this->assertSame(3, $daftar[0]['hari_logbook']);
+        $this->assertTrue($daftar[0]['logbook_lengkap']);
+
+        $this->assertSame($pegSebagian->id, $daftar[1]['pegawai_id']);
+        $this->assertSame(2, $daftar[1]['hari_logbook']);
+        $this->assertFalse($daftar[1]['logbook_lengkap']);
+
+        $this->assertSame($pegKosong->id, $daftar[2]['pegawai_id']);
+        $this->assertSame(0, $daftar[2]['hari_logbook']);
+        $this->assertFalse($daftar[2]['logbook_lengkap']);
     }
 }

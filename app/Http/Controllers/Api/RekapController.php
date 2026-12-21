@@ -607,7 +607,7 @@ class RekapController extends Controller
             return response()->json(['sukses' => false, 'pesan' => 'Parameter bulan/tahun tidak valid.'], 422);
         }
 
-        $daftar = Cache::remember("pegawai_teladan:v4:{$tahun}:{$bulan}", 300, function () use ($teladanService, $tahun, $bulan) {
+        $daftar = Cache::remember("pegawai_teladan:v5:{$tahun}:{$bulan}", 300, function () use ($teladanService, $tahun, $bulan) {
             return $teladanService->peringkat($tahun, $bulan, null, 10)
                 ->values()
                 ->map(fn ($r, $i) => [
@@ -621,6 +621,8 @@ class RekapController extends Controller
                     'tepat_waktu_masuk' => (int) $r->tepat_waktu_masuk,
                     'total_menit_kerja' => (int) $r->total_menit_kerja,
                     'total_jam_kerja' => round(((int) $r->total_menit_kerja) / 60, 1),
+                    'hari_logbook' => (int) $r->hari_logbook,
+                    'logbook_lengkap' => (bool) $r->logbook_lengkap,
                     'jumlah_telat' => (int) $r->jumlah_telat,
                     'hari_bintang_lima' => (int) $r->hari_bintang_lima,
                 ])
