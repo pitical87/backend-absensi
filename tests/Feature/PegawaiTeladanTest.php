@@ -135,7 +135,7 @@ class PegawaiTeladanTest extends TestCase
                 $pegA->nama_lengkap,
                 $pegD->nama_lengkap,
             ])
-            ->assertSee('27 jam di kantor')
+            ->assertSee('27 jam')
             ->assertSee('4.33');
     }
 

@@ -2,10 +2,39 @@
 
 @php
   $podium = $baris->take(3);
+  $gridPodiumClass = match (count($podium)) {
+    1 => 'grid-cols-1 max-w-md',
+    2 => 'grid-cols-1 md:grid-cols-2',
+    default => 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3',
+  };
   $medali = [
-    ['lingkar' => 'bg-gradient-to-br from-[#F2C94C] to-[#B8860B]', 'kartu' => 'from-[#FFF9E6] to-[#FFEFC2] border-[#F2C94C]', 'label' => 'Juara 1', 'ikon' => '🥇'],
-    ['lingkar' => 'bg-gradient-to-br from-[#C0C7D1] to-[#8A94A6]', 'kartu' => 'from-[#F5F7FA] to-[#E4E9F1] border-[#AEB8C6]', 'label' => 'Juara 2', 'ikon' => '🥈'],
-    ['lingkar' => 'bg-gradient-to-br from-[#E0965A] to-[#A05A2C]', 'kartu' => 'from-[#FBF1E7] to-[#F3DEC9] border-[#D29A63]', 'label' => 'Juara 3', 'ikon' => '🥉'],
+    [
+      'bar' => 'from-amber-400 via-yellow-400 to-amber-500',
+      'kartu' => 'border-amber-200/90 bg-gradient-to-b from-amber-50/70 via-white to-white dark:border-amber-500/30 dark:from-amber-950/30 dark:via-slate-800 dark:to-slate-800',
+      'lingkar' => 'bg-gradient-to-br from-amber-400 to-amber-600 text-white shadow-amber-500/20',
+      'pill' => 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-500/20 dark:text-amber-200 dark:border-amber-500/30',
+      'skorKotak' => 'bg-amber-50/80 border-amber-100 dark:bg-amber-950/30 dark:border-amber-500/20',
+      'label' => 'Juara 1',
+      'ikon' => '🥇',
+    ],
+    [
+      'bar' => 'from-slate-300 via-slate-400 to-slate-500',
+      'kartu' => 'border-slate-200 bg-gradient-to-b from-slate-50/80 via-white to-white dark:border-slate-600/50 dark:from-slate-800/80 dark:via-slate-800 dark:to-slate-800',
+      'lingkar' => 'bg-gradient-to-br from-slate-400 to-slate-600 text-white shadow-slate-500/20',
+      'pill' => 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-700 dark:text-slate-200 dark:border-slate-600',
+      'skorKotak' => 'bg-slate-50 border-slate-200/70 dark:bg-slate-900/40 dark:border-slate-700',
+      'label' => 'Juara 2',
+      'ikon' => '🥈',
+    ],
+    [
+      'bar' => 'from-orange-300 via-amber-500 to-orange-600',
+      'kartu' => 'border-orange-200/80 bg-gradient-to-b from-orange-50/60 via-white to-white dark:border-orange-500/30 dark:from-orange-950/25 dark:via-slate-800 dark:to-slate-800',
+      'lingkar' => 'bg-gradient-to-br from-orange-400 to-amber-700 text-white shadow-orange-500/20',
+      'pill' => 'bg-orange-100 text-orange-800 border-orange-200 dark:bg-orange-500/20 dark:text-orange-200 dark:border-orange-500/30',
+      'skorKotak' => 'bg-orange-50/70 border-orange-100 dark:bg-orange-950/25 dark:border-orange-500/20',
+      'label' => 'Juara 3',
+      'ikon' => '🥉',
+    ],
   ];
   $inisial = function ($nama) {
     $kata = preg_split('/\s+/', trim($nama));
@@ -64,43 +93,67 @@
 </section>
 @else
 
-<section class="grid gap-4 md:grid-cols-{{ min(count($podium), 3) }} mb-5">
+<section class="grid {{ $gridPodiumClass }} gap-4 mb-5">
   @foreach($podium as $i => $p)
     @php($m = $medali[$i])
-    <div class="rounded-2xl border-2 bg-gradient-to-b {{ $m['kartu'] }} p-5 shadow-md relative overflow-hidden">
-      <span class="absolute -right-4 -top-5 text-[90px] leading-none opacity-15 select-none">{{ $i + 1 }}</span>
-      <div class="flex items-center gap-4">
-        <div class="{{ $m['lingkar'] }} w-16 h-16 rounded-full flex items-center justify-center text-white text-xl font-bold shadow-inner ring-4 ring-white/60 shrink-0">
-          {{ $inisial($p->nama_lengkap) }}
-        </div>
-        <div class="min-w-0">
-          <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ $m['ikon'] }} {{ $m['label'] }}</div>
-          <div class="font-bold text-lg truncate" title="{{ $p->nama_lengkap }}">{{ $p->nama_lengkap }}</div>
-          <div class="text-sm text-slate-500 truncate">
-            @if($p->unit_nama || $p->sub_nama)
-              {{ trim(($p->unit_nama ?? '').($p->unit_nama && $p->sub_nama ? ' / ' : '').($p->sub_nama ?? '')) }}
-            @else
-              &mdash;
-            @endif
+    <article class="flex flex-col justify-between overflow-hidden rounded-2xl border {{ $m['kartu'] }} shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+      <div class="h-1.5 w-full bg-gradient-to-r {{ $m['bar'] }}"></div>
+
+      <div class="flex flex-1 flex-col justify-between p-5">
+        {{-- Kepala kartu: avatar, nama & badge peringkat (tanpa tumpuk) --}}
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex min-w-0 items-center gap-3">
+            <div class="{{ $m['lingkar'] }} flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-base font-bold shadow-sm">
+              {{ $inisial($p->nama_lengkap) }}
+            </div>
+            <div class="min-w-0">
+              <div class="font-bold text-slate-900 dark:text-slate-100 leading-snug line-clamp-2" title="{{ $p->nama_lengkap }}">
+                {{ $p->nama_lengkap }}
+              </div>
+              <div class="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate">
+                @if($p->unit_nama || $p->sub_nama)
+                  {{ trim(($p->unit_nama ?? '').($p->unit_nama && $p->sub_nama ? ' / ' : '').($p->sub_nama ?? '')) }}
+                @else
+                  &mdash;
+                @endif
+              </div>
+            </div>
           </div>
+
+          <span class="inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold whitespace-nowrap {{ $m['pill'] }}">
+            <span>{{ $m['ikon'] }}</span>
+            <span>#{{ $i + 1 }}</span>
+          </span>
+        </div>
+
+        {{-- Kotak skor utama: rata-rata bintang & total jam di kantor --}}
+        <div class="mt-4 grid grid-cols-2 gap-3 rounded-xl border p-3.5 {{ $m['skorKotak'] }}">
+          <div class="min-w-0">
+            <div class="text-[11px] font-medium text-slate-500 dark:text-slate-400">Rata-rata Bintang</div>
+            <div class="mt-1 flex items-baseline gap-1">
+              <span class="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white tabular-nums">
+                {{ number_format((float) $p->rata_bintang, 2) }}
+              </span>
+              <span class="text-xs font-semibold text-slate-400">/ 5</span>
+            </div>
+          </div>
+
+          <div class="min-w-0 border-l border-slate-200/70 dark:border-slate-700 pl-3">
+            <div class="text-[11px] font-medium text-slate-500 dark:text-slate-400">Jam di Kantor</div>
+            <div class="mt-1 text-xl font-extrabold tracking-tight text-blue-700 dark:text-blue-300 tabular-nums leading-tight">
+              {{ $formatJamKantor($p->total_menit_kerja ?? 0) }}
+            </div>
+          </div>
+        </div>
+
+        {{-- Meta ringkas di bawah --}}
+        <div class="mt-3.5 flex flex-wrap items-center gap-1.5">
+          <span class="badge badge-hijau">{{ (int) $p->hari_tercatat }} hari hadir</span>
+          <span class="badge {{ (int) $p->jumlah_telat > 0 ? 'badge-amber' : 'badge-biru' }}">{{ (int) $p->jumlah_telat }}× telat</span>
+          <span class="badge badge-abu">Total {{ number_format((float) $p->total_bintang, 1) }} ★</span>
         </div>
       </div>
-      <div class="mt-4 flex items-end justify-between">
-        <div>
-          <div class="text-4xl font-extrabold text-slate-800 leading-none">
-            {{ number_format((float) $p->rata_bintang, 2) }}<span class="text-lg font-semibold text-slate-400">/5</span>
-          </div>
-          <div class="text-sm text-slate-500 mt-1">
-            rata-rata bintang/hari · total {{ number_format((float) $p->total_bintang, 1) }} bintang
-          </div>
-        </div>
-        <div class="text-right text-sm space-y-1">
-          <div><span class="badge badge-biru">{{ $formatJamKantor($p->total_menit_kerja ?? 0) }} di kantor</span></div>
-          <div><span class="badge badge-hijau">{{ (int) $p->hari_tercatat }} hari hadir</span></div>
-          <div><span class="badge {{ (int) $p->jumlah_telat > 0 ? 'badge-amber' : 'badge-abu' }}">{{ (int) $p->jumlah_telat }}× telat</span></div>
-        </div>
-      </div>
-    </div>
+    </article>
   @endforeach
 </section>
 @endif
