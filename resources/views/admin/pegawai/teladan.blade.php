@@ -46,6 +46,11 @@
     $sisa = $m % 60;
     return $sisa > 0 ? "{$jam}j {$sisa}m" : "{$jam} jam";
   };
+  $formatAngka = function ($nilai, int $maksDesimal = 2): string {
+    $bulat = round((float) $nilai, $maksDesimal);
+    $teks = number_format($bulat, $maksDesimal, '.', '');
+    return rtrim(rtrim($teks, '0'), '.');
+  };
 @endphp
 
 @section('content')
@@ -185,7 +190,7 @@
               <div class="text-[11px] font-medium text-slate-500 dark:text-slate-400">Skor Total</div>
               <div class="mt-0.5 flex items-baseline gap-1">
                 <span class="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white tabular-nums">
-                  {{ number_format((float) $p->skor_total, 2) }}
+                  {{ $formatAngka($p->skor_total, 2) }}
                 </span>
                 <span class="text-xs font-semibold text-slate-400">/ 100</span>
               </div>
@@ -201,18 +206,18 @@
           <div class="mt-3 grid grid-cols-2 gap-2 border-t border-slate-200/70 pt-2.5 dark:border-slate-700 text-xs">
             <div class="flex items-center justify-between gap-1">
               <span class="text-slate-500 dark:text-slate-400">Ketepatan</span>
-              <span class="font-bold text-amber-700 dark:text-amber-300 tabular-nums">{{ number_format((float) $p->skor_ketepatan, 1) }}/50</span>
+              <span class="font-bold text-amber-700 dark:text-amber-300 tabular-nums">{{ $formatAngka($p->skor_ketepatan, 2) }}/50</span>
             </div>
             <div class="flex items-center justify-between gap-1 border-l border-slate-200/70 pl-2 dark:border-slate-700">
               <span class="text-slate-500 dark:text-slate-400">Kinerja</span>
-              <span class="font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">{{ number_format((float) $p->skor_kinerja, 1) }}/50</span>
+              <span class="font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">{{ $formatAngka($p->skor_kinerja, 2) }}/50</span>
             </div>
           </div>
         </div>
 
         {{-- Meta ringkas di bawah --}}
         <div class="mt-3.5 flex flex-wrap items-center gap-1.5">
-          <span class="badge badge-amber">★ {{ number_format((float) $p->rata_bintang, 2) }}/5</span>
+          <span class="badge badge-amber">★ {{ $formatAngka($p->rata_bintang, 2) }}/5</span>
           <span class="badge {{ !empty($p->logbook_lengkap) ? 'badge-hijau' : 'badge-abu' }}">Logbook {{ (int) ($p->hari_logbook ?? 0) }}/{{ $pembagi }} hr</span>
           <span class="badge badge-biru">Hadir {{ (int) $p->hari_tercatat }}/{{ $pembagi }} hr</span>
           <span class="badge {{ (int) $p->jumlah_telat > 0 ? 'badge-amber' : 'badge-abu' }}">{{ (int) $p->jumlah_telat }}× telat</span>
@@ -269,15 +274,15 @@
             </td>
             <td class="w-44">
               <div class="flex items-center gap-2">
-                <span class="font-bold whitespace-nowrap">{{ number_format((float) $b->skor_total, 2) }}</span>
+                <span class="font-bold whitespace-nowrap">{{ $formatAngka($b->skor_total, 2) }}</span>
                 <div class="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
                   <div class="h-full rounded-full bg-gradient-to-r from-[#F2C94C] to-[#F7DE86]" style="width: {{ min(100, round((float) $b->skor_total)) }}%"></div>
                 </div>
               </div>
             </td>
-            <td class="angka whitespace-nowrap font-semibold text-amber-700">{{ number_format((float) $b->skor_ketepatan, 1) }}/50</td>
-            <td class="angka whitespace-nowrap font-semibold text-emerald-700">{{ number_format((float) $b->skor_kinerja, 1) }}/50</td>
-            <td class="angka whitespace-nowrap">{{ number_format((float) $b->rata_bintang, 2) }}/5</td>
+            <td class="angka whitespace-nowrap font-semibold text-amber-700">{{ $formatAngka($b->skor_ketepatan, 2) }}/50</td>
+            <td class="angka whitespace-nowrap font-semibold text-emerald-700">{{ $formatAngka($b->skor_kinerja, 2) }}/50</td>
+            <td class="angka whitespace-nowrap">{{ $formatAngka($b->rata_bintang, 2) }}/5</td>
             <td class="angka whitespace-nowrap">
               <span class="badge {{ !empty($b->logbook_lengkap) ? 'badge-hijau' : 'badge-abu' }}">
                 {{ (int) ($b->hari_logbook ?? 0) }}/{{ $pembagiBaris }} hr
