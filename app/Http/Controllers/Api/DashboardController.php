@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Pengaturan;
 use App\Services\AtasanLangsungService;
 use App\Services\JadwalEfektifService;
 use App\Services\LupaAbsenService;
@@ -97,6 +98,7 @@ class DashboardController extends Controller
 
         return response()->json([
             'sukses' => true,
+            'tema_aplikasi' => Pengaturan::temaAplikasiAktif(),
             'status' => $status,
             'jadwal' => $jadwal,
             'jadwal_besok' => $jadwalBesok,

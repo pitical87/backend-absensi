@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Concerns;
 
 use App\Models\ApiToken;
+use App\Models\Pengaturan;
 use App\Models\User;
 use App\Services\AtasanLangsungService;
 use Carbon\Carbon;
@@ -73,6 +74,7 @@ trait TerbitkanTokenMobile
 
         return [
             'lembur_aktif' => trim((string) pengaturan('aktifkan_lembur', '1')) === '1',
+            'tema_aplikasi' => Pengaturan::temaAplikasiAktif(),
             'hak_akses' => $servis->hakAkses($user),
             'bawahan' => $servis->daftarBawahan($user),
             'atasan_langsung' => $atasanLangsung,

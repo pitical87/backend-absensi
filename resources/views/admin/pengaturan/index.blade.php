@@ -109,6 +109,32 @@
         dianggap nonaktif dan menampilkan pemberitahuan "Modul lembur tidak aktif".</div>
     </div>
 
+    <h3>Tema Kartu Sambutan (Aplikasi Mobile)</h3>
+    <p class="petunjuk">Pilih tema suasana hari besar untuk kartu sambutan di halaman utama aplikasi absensi pegawai.
+      Pilih <strong>Default (Semula)</strong> untuk tampilan biru standar tanpa dekorasi.</p>
+
+    <div class="form-grup">
+      <label for="tema_aplikasi">Tema Aktif</label>
+      <select name="tema_aplikasi" id="tema_aplikasi">
+        @foreach ($daftarTema as $kodeTema => $infoTema)
+          <option value="{{ $kodeTema }}" {{ $temaAktif === $kodeTema ? 'selected' : '' }}>
+            {{ $infoTema['label'] }} — {{ $infoTema['kategori'] }}
+          </option>
+        @endforeach
+      </select>
+      <div id="preview-tema-kartu"
+           class="mt-3 rounded-xl p-4 text-white shadow-sm"
+           style="background: {{ $daftarTema[$temaAktif]['gradien'] ?? $daftarTema['default']['gradien'] }};">
+        <div class="teks-kecil" style="opacity:.85;">Pratinjau Warna Tema</div>
+        <div id="preview-tema-judul" style="font-weight:700;font-size:1rem;margin-top:2px;">
+          {{ $daftarTema[$temaAktif]['label'] ?? 'Default (Semula)' }}
+        </div>
+        <div id="preview-tema-deskripsi" class="teks-kecil" style="opacity:.9;margin-top:4px;">
+          {{ $daftarTema[$temaAktif]['deskripsi'] ?? '' }}
+        </div>
+      </div>
+    </div>
+
     <div class="aksi-baris">
       <button type="submit" class="btn btn-primer">{!! ikon('centang', 17) !!} Simpan Pengaturan</button>
     </div>
@@ -165,6 +191,21 @@
       .then(function () { salin.textContent = 'Tersalin!'; setTimeout(function(){ salin.textContent='Salin'; }, 1500); })
       .catch(function () { window.prompt('Salin kunci API:', teks); });
   });
+
+  var temaSelect = document.getElementById('tema_aplikasi');
+  var daftarTema = @json($daftarTema);
+  if (temaSelect && daftarTema) {
+    temaSelect.addEventListener('change', function () {
+      var info = daftarTema[this.value] || daftarTema['default'];
+      if (!info) return;
+      var kartu = document.getElementById('preview-tema-kartu');
+      var judul = document.getElementById('preview-tema-judul');
+      var deskripsi = document.getElementById('preview-tema-deskripsi');
+      if (kartu) kartu.style.background = info.gradien;
+      if (judul) judul.textContent = info.label;
+      if (deskripsi) deskripsi.textContent = info.deskripsi;
+    });
+  }
 
   document.getElementById('btn-lokasi-saya').addEventListener('click', function () {
     if (!('geolocation' in navigator)) { ket.textContent = 'Perangkat tidak mendukung GPS.'; return; }

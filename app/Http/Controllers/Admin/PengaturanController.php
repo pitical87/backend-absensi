@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Pengaturan;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -27,6 +28,8 @@ class PengaturanController extends Controller
             'lembur'       => pengaturan('aktifkan_lembur', '1') === '1',
             'nama'         => pengaturan('nama_instansi', 'RSUD Merauke'),
             'passwordDefault' => pengaturan('password_default_pegawai', 'pegawai123'),
+            'temaAktif'    => Pengaturan::temaAplikasiAktif(),
+            'daftarTema'   => Pengaturan::daftarTemaAplikasi(),
             'apiKey'       => pengaturan('api_key', ''),
         ]);
     }
@@ -64,6 +67,16 @@ class PengaturanController extends Controller
         simpan_pengaturan('wajib_selfie', $request->input('wajib_selfie') ? '1' : '0');
         simpan_pengaturan('aktifkan_lembur', $request->input('aktifkan_lembur') ? '1' : '0');
         simpan_pengaturan('nama_instansi', $nama !== '' ? $nama : 'RSUD Merauke');
+
+        if ($request->has('tema_aplikasi')) {
+            $temaInput = trim((string) $request->input('tema_aplikasi', 'default'));
+            $daftarTema = Pengaturan::daftarTemaAplikasi();
+            if (! array_key_exists($temaInput, $daftarTema)) {
+                return redirect('admin/pengaturan')
+                    ->with('error', 'Pilihan tema aplikasi tidak valid.');
+            }
+            simpan_pengaturan('tema_aplikasi', $temaInput);
+        }
 
         $pwDefault = trim((string) $request->input('password_default_pegawai'));
         if (strlen($pwDefault) < 6) {
