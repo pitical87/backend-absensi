@@ -11,8 +11,9 @@ use Illuminate\Support\Facades\DB;
  *
  * Aturan peringkat:
  * 1. Rata-rata bintang harian tertinggi (dibatasi maksimal 5.0 bintang/hari).
- * 2. Jika rata-rata bintang sama (mis. sama-sama 4.50), diurutkan dari
- *    total jam kerja terbanyak di kantor (SUM absensi.total_menit_kerja).
+ * 2. Jika rata-rata bintang sama, diurutkan dari jumlah ketepatan waktu masuk terbanyak.
+ * 3. Jika masih sama, diurutkan dari total jam kerja terbanyak di kantor
+ *    (SUM absensi.total_menit_kerja).
  */
 class PegawaiTeladanService
 {
@@ -34,6 +35,7 @@ class PegawaiTeladanService
             .'ELSE COALESCE(k.total_bintang, k.bintang_masuk, 0) END';
 
         $rataBintangBulat = "ROUND(COALESCE(AVG({$bintangHarian}), 0), 2)";
+        $tepatWaktuMasuk = 'SUM(CASE WHEN COALESCE(k.menit_telat, 0) = 0 AND COALESCE(k.bintang_masuk, 5) >= 4 THEN 1 ELSE 0 END)';
         $totalMenitKerja = 'COALESCE(SUM(COALESCE(a.total_menit_kerja, 0)), 0)';
 
         $query = DB::table('keterlambatan as k')
@@ -47,6 +49,7 @@ class PegawaiTeladanService
             ->when($unitId, fn ($q) => $q->where('u.unit_kerja_id', $unitId))
             ->groupBy('u.id', 'u.nama_lengkap', 'uk.nama', 'su.nama')
             ->orderByDesc(DB::raw($rataBintangBulat))
+            ->orderByDesc(DB::raw($tepatWaktuMasuk))
             ->orderByDesc(DB::raw($totalMenitKerja))
             ->orderBy('u.nama_lengkap');
 
@@ -64,6 +67,7 @@ class PegawaiTeladanService
             DB::raw('COUNT(*) AS hari_tercatat'),
             DB::raw("ROUND(COALESCE(SUM({$bintangHarian}), 0), 1) AS total_bintang"),
             DB::raw("{$rataBintangBulat} AS rata_bintang"),
+            DB::raw("{$tepatWaktuMasuk} AS tepat_waktu_masuk"),
             DB::raw("{$totalMenitKerja} AS total_menit_kerja"),
             DB::raw("ROUND({$totalMenitKerja} / 60.0, 1) AS total_jam_kerja"),
             DB::raw('SUM(CASE WHEN k.menit_telat > 0 THEN 1 ELSE 0 END) AS jumlah_telat'),

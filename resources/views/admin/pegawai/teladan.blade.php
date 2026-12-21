@@ -78,9 +78,9 @@
     <button type="submit" class="btn btn-navy btn-kecil">Tampilkan</button>
   </form>
 
-  <div class="petunjuk">Peringkat dihitung dari <strong>rata-rata bintang harian</strong> selama periode ini
-    (skala 0&ndash;5 per hari dari bintang masuk &amp; pulang). Bila rata-rata bintang sama, peringkat tertinggi
-    ditentukan dari <strong>total jam terlama di kantor</strong>.</div>
+  <div class="petunjuk">Urutan peringkat: <strong>1) Rata-rata bintang tertinggi</strong> (maks. 5/hari) &rarr;
+    <strong>2) Ketepatan waktu masuk terbanyak</strong> &rarr;
+    <strong>3) Jumlah jam kerja terbanyak</strong> di kantor.</div>
 </section>
 
 @if(count($podium) === 0)
@@ -148,8 +148,9 @@
 
         {{-- Meta ringkas di bawah --}}
         <div class="mt-3.5 flex flex-wrap items-center gap-1.5">
-          <span class="badge badge-hijau">{{ (int) $p->hari_tercatat }} hari hadir</span>
-          <span class="badge {{ (int) $p->jumlah_telat > 0 ? 'badge-amber' : 'badge-biru' }}">{{ (int) $p->jumlah_telat }}× telat</span>
+          <span class="badge badge-hijau">{{ (int) ($p->tepat_waktu_masuk ?? 0) }}× tepat masuk</span>
+          <span class="badge badge-biru">{{ (int) $p->hari_tercatat }} hari hadir</span>
+          <span class="badge {{ (int) $p->jumlah_telat > 0 ? 'badge-amber' : 'badge-abu' }}">{{ (int) $p->jumlah_telat }}× telat</span>
           <span class="badge badge-abu">Total {{ number_format((float) $p->total_bintang, 1) }} ★</span>
         </div>
       </div>
@@ -161,7 +162,7 @@
 <section class="kartu">
   <div class="kartu-kepala">
     <h3>Daftar Peringkat Lengkap</h3>
-    <span class="badge badge-abu">urut: rata-rata bintang &rarr; jam terlama di kantor</span>
+    <span class="badge badge-abu">urut: rata-rata bintang &rarr; tepat masuk &rarr; jam kerja</span>
   </div>
 
   <div class="tabel-bungkus">
@@ -172,7 +173,8 @@
           <th>Pegawai</th>
           <th>Unit / Sub Unit</th>
           <th>Rata-rata Bintang</th>
-          <th>Jam di Kantor</th>
+          <th>Tepat Masuk</th>
+          <th>Jam Kerja</th>
           <th>Hadir</th>
           <th>Total Bintang</th>
           <th>★5</th>
@@ -208,6 +210,7 @@
                 </div>
               </div>
             </td>
+            <td class="angka whitespace-nowrap font-semibold text-emerald-700">{{ (int) ($b->tepat_waktu_masuk ?? 0) }}×</td>
             <td class="angka whitespace-nowrap font-semibold">{{ $formatJamKantor($b->total_menit_kerja ?? 0) }}</td>
             <td class="angka">{{ (int) $b->hari_tercatat }}</td>
             <td class="angka">{{ number_format((float) $b->total_bintang, 1) }}</td>
@@ -216,7 +219,7 @@
             <td class="angka">{{ (int) $b->jumlah_pulang_awal }}×</td>
           </tr>
         @empty
-          <tr><td colspan="10" class="tengah teks-redup py-6">Tidak ada data untuk ditampilkan.</td></tr>
+          <tr><td colspan="11" class="tengah teks-redup py-6">Tidak ada data untuk ditampilkan.</td></tr>
         @endforelse
       </tbody>
     </table>

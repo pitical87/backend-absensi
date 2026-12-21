@@ -613,6 +613,7 @@ class MobileController extends Controller
                 'hari_tercatat' => (int) $r->hari_tercatat,
                 'total_bintang' => (float) $r->total_bintang,
                 'rata_bintang'  => (float) $r->rata_bintang,
+                'tepat_waktu_masuk' => (int) $r->tepat_waktu_masuk,
                 'total_menit_kerja' => (int) $r->total_menit_kerja,
                 'total_jam_kerja' => round(((int) $r->total_menit_kerja) / 60, 1),
                 'jumlah_telat'  => (int) $r->jumlah_telat,

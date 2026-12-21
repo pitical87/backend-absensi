@@ -190,4 +190,59 @@ class PegawaiTeladanTest extends TestCase
         $this->assertEquals(4.5, $daftar[2]['rata_bintang']);
         $this->assertEquals(16.0, $daftar[2]['total_jam_kerja']);
     }
+
+    public function test_urutan_rata_bintang_lalu_tepat_waktu_masuk_lalu_jam_kerja(): void
+    {
+        Cache::flush();
+
+        $unitId = DB::table('unit_kerja')->insertGetId(['nama' => 'Farmasi', 'punya_sub' => 0]);
+
+        // Semua 3 pegawai punya rata-rata bintang SAMA PERSIS = 4.50
+        // Pegawai X: tepat masuk 2x, jam kerja 30 jam (paling lama, tapi tepat masuk paling sedikit)
+        $pegX = $this->buatPegawai('Pegawai X (4.5, 2x tepat, 30j)', 'x@example.com', $unitId);
+        $this->catatHari($pegX, '2026-12-01', 5.0, 600, 0);
+        $this->catatHari($pegX, '2026-12-02', 5.0, 600, 0);
+        $this->catatHari($pegX, '2026-12-03', 3.5, 600, 12);
+
+        // Pegawai Y: tepat masuk 3x, jam kerja 20 jam (kalah jam dari Z)
+        $pegY = $this->buatPegawai('Pegawai Y (4.5, 3x tepat, 20j)', 'y@example.com', $unitId);
+        $this->catatHari($pegY, '2026-12-01', 5.0, 400, 0);
+        $this->catatHari($pegY, '2026-12-02', 4.5, 400, 0);
+        $this->catatHari($pegY, '2026-12-03', 4.0, 400, 0);
+
+        // Pegawai Z: tepat masuk 3x (sama dengan Y), jam kerja 24 jam (lebih lama dari Y)
+        $pegZ = $this->buatPegawai('Pegawai Z (4.5, 3x tepat, 24j)', 'z@example.com', $unitId);
+        $this->catatHari($pegZ, '2026-12-01', 5.0, 480, 0);
+        $this->catatHari($pegZ, '2026-12-02', 4.5, 480, 0);
+        $this->catatHari($pegZ, '2026-12-03', 4.0, 480, 0);
+
+        $rawToken = bin2hex(random_bytes(32));
+        ApiToken::create([
+            'user_id' => $pegX->id,
+            'token' => ApiToken::hashToken($rawToken),
+            'expires_at' => now()->addDays(7),
+            'last_aktivitas' => now(),
+        ]);
+
+        $res = $this->withCredentials()
+            ->withUnencryptedCookie('auth_token', $rawToken)
+            ->getJson('/api/mobile/pegawai-teladan?bulan=12&tahun=2026');
+
+        $res->assertOk();
+        $daftar = $res->json('daftar');
+
+        $this->assertCount(3, $daftar);
+        // Urutan wajib: Z (4.5, 3x tepat, 24j) -> Y (4.5, 3x tepat, 20j) -> X (4.5, 2x tepat, 30j)
+        $this->assertSame($pegZ->id, $daftar[0]['pegawai_id']);
+        $this->assertSame(3, $daftar[0]['tepat_waktu_masuk']);
+        $this->assertEquals(24.0, $daftar[0]['total_jam_kerja']);
+
+        $this->assertSame($pegY->id, $daftar[1]['pegawai_id']);
+        $this->assertSame(3, $daftar[1]['tepat_waktu_masuk']);
+        $this->assertEquals(20.0, $daftar[1]['total_jam_kerja']);
+
+        $this->assertSame($pegX->id, $daftar[2]['pegawai_id']);
+        $this->assertSame(2, $daftar[2]['tepat_waktu_masuk']);
+        $this->assertEquals(30.0, $daftar[2]['total_jam_kerja']);
+    }
 }
