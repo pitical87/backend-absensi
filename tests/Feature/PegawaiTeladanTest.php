@@ -28,8 +28,14 @@ class PegawaiTeladanTest extends TestCase
         ]);
     }
 
-    private function catatHari(User $user, string $tanggal, float $totalBintang, int $menitKerja, int $menitTelat = 0): void
-    {
+    private function catatHari(
+        User $user,
+        string $tanggal,
+        float $totalBintang,
+        int $menitKerja,
+        int $menitTelat = 0,
+        bool $denganLogbook = true
+    ): void {
         $absen = Absensi::create([
             'user_id' => $user->id,
             'tanggal' => $tanggal,
@@ -48,6 +54,15 @@ class PegawaiTeladanTest extends TestCase
             'bintang_pulang' => (int) round($totalBintang),
             'total_bintang' => $totalBintang,
         ]);
+
+        if ($denganLogbook) {
+            Logbook::create([
+                'user_id' => $user->id,
+                'tanggal' => $tanggal,
+                'jam' => '10:00:00',
+                'isi' => 'Kegiatan harian',
+            ]);
+        }
     }
 
     public function test_peringkat_dihitung_dari_rata_rata_bintang_lalu_jam_terlama_di_kantor(): void
@@ -260,9 +275,9 @@ class PegawaiTeladanTest extends TestCase
         $pegKosong = $this->buatPegawai('Pegawai Tanpa Logbook', 'lb3@example.com', $unitId);
 
         foreach ([$pegLengkap, $pegSebagian, $pegKosong] as $peg) {
-            $this->catatHari($peg, '2026-12-01', 5.0, 480, 0);
-            $this->catatHari($peg, '2026-12-02', 5.0, 480, 0);
-            $this->catatHari($peg, '2026-12-03', 5.0, 480, 0);
+            $this->catatHari($peg, '2026-12-01', 5.0, 480, 0, false);
+            $this->catatHari($peg, '2026-12-02', 5.0, 480, 0, false);
+            $this->catatHari($peg, '2026-12-03', 5.0, 480, 0, false);
         }
 
         // Pegawai Lengkap: minimal 1 logbook di SEMUA 3 hari (3/3)
@@ -306,8 +321,9 @@ class PegawaiTeladanTest extends TestCase
         $res->assertOk();
         $daftar = $res->json('daftar');
 
-        $this->assertCount(3, $daftar);
-        // Urutan wajib: Lengkap (3/3) -> Sebagian (2/3) -> Kosong (0/3)
+        $this->assertCount(2, $daftar);
+        // Pegawai tanpa logbook (0/3) otomatis tersingkir.
+        // Urutan wajib yang lolos: Lengkap (3/3) -> Sebagian (2/3)
         $this->assertSame($pegLengkap->id, $daftar[0]['pegawai_id']);
         $this->assertSame(3, $daftar[0]['hari_logbook']);
         $this->assertTrue($daftar[0]['logbook_lengkap']);
@@ -316,8 +332,7 @@ class PegawaiTeladanTest extends TestCase
         $this->assertSame(2, $daftar[1]['hari_logbook']);
         $this->assertFalse($daftar[1]['logbook_lengkap']);
 
-        $this->assertSame($pegKosong->id, $daftar[2]['pegawai_id']);
-        $this->assertSame(0, $daftar[2]['hari_logbook']);
-        $this->assertFalse($daftar[2]['logbook_lengkap']);
+        $ids = array_column($daftar, 'pegawai_id');
+        $this->assertNotContains($pegKosong->id, $ids);
     }
 }

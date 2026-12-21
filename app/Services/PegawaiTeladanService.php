@@ -9,6 +9,10 @@ use Illuminate\Support\Facades\DB;
 /**
  * Perhitungan peringkat Pegawai Teladan bulanan.
  *
+ * Syarat wajib:
+ * - Pegawai wajib mengisi logbook harian (minimal 1 hari berlogbook pada hari hadir;
+ *   pegawai yang tidak mengisi logbook sama sekali otomatis tersingkir).
+ *
  * Aturan peringkat:
  * 1. Rata-rata bintang harian tertinggi (dibatasi maksimal 5.0 bintang/hari).
  * 2. Jika rata-rata bintang sama, diurutkan dari jumlah ketepatan waktu masuk terbanyak.
@@ -64,6 +68,7 @@ class PegawaiTeladanService
             ->whereRaw('COALESCE(k.total_bintang, k.bintang_masuk) IS NOT NULL')
             ->when($unitId, fn ($q) => $q->where('u.unit_kerja_id', $unitId))
             ->groupBy('u.id', 'u.nama_lengkap', 'uk.nama', 'su.nama')
+            ->havingRaw("{$hariLogbook} > 0")
             ->orderByDesc(DB::raw($rataBintangBulat))
             ->orderByDesc(DB::raw($tepatWaktuMasuk))
             ->orderByDesc(DB::raw($totalMenitKerja))

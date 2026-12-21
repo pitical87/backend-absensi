@@ -78,10 +78,11 @@
     <button type="submit" class="btn btn-navy btn-kecil">Tampilkan</button>
   </form>
 
-  <div class="petunjuk">Urutan peringkat: <strong>1) Rata-rata bintang tertinggi</strong> (maks. 5/hari) &rarr;
+  <div class="petunjuk"><strong>Syarat wajib:</strong> pegawai harus mengisi logbook harian (pegawai tanpa logbook otomatis tersingkir).
+    Urutan peringkat: <strong>1) Rata-rata bintang tertinggi</strong> (maks. 5/hari) &rarr;
     <strong>2) Ketepatan waktu masuk terbanyak</strong> &rarr;
     <strong>3) Jumlah jam kerja terbanyak</strong> &rarr;
-    <strong>4) Logbook harian</strong> (minimal 1 logbook tiap hari hadir).</div>
+    <strong>4) Kelengkapan logbook harian</strong> (minimal 1 logbook tiap hari hadir).</div>
 </section>
 
 @if(count($podium) === 0)
