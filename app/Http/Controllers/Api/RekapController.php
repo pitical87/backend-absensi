@@ -607,7 +607,7 @@ class RekapController extends Controller
             return response()->json(['sukses' => false, 'pesan' => 'Parameter bulan/tahun tidak valid.'], 422);
         }
 
-        $daftar = Cache::remember("pegawai_teladan:v6:{$tahun}:{$bulan}", 300, function () use ($teladanService, $tahun, $bulan) {
+        $daftar = Cache::remember("pegawai_teladan:v7:{$tahun}:{$bulan}", 300, function () use ($teladanService, $tahun, $bulan) {
             return $teladanService->peringkat($tahun, $bulan, null, 10)
                 ->values()
                 ->map(fn ($r, $i) => [
@@ -616,13 +616,23 @@ class RekapController extends Controller
                     'nama' => $r->nama_lengkap,
                     'unit' => $r->unit,
                     'hari_tercatat' => (int) $r->hari_tercatat,
+                    'hari_jadwal' => (int) $r->hari_jadwal,
+                    'hari_pembagi' => (int) $r->hari_pembagi,
                     'total_bintang' => (float) $r->total_bintang,
                     'rata_bintang' => (float) $r->rata_bintang,
                     'tepat_waktu_masuk' => (int) $r->tepat_waktu_masuk,
                     'total_menit_kerja' => (int) $r->total_menit_kerja,
-                    'total_jam_kerja' => round(((int) $r->total_menit_kerja) / 60, 1),
+                    'total_jam_kerja' => (float) $r->total_jam_kerja,
+                    'menit_kerja_efektif' => (int) $r->menit_kerja_efektif,
+                    'jam_kerja_efektif' => (float) $r->jam_kerja_efektif,
+                    'target_jam_jadwal' => (float) $r->target_jam_jadwal,
                     'hari_logbook' => (int) $r->hari_logbook,
                     'logbook_lengkap' => (bool) $r->logbook_lengkap,
+                    'skor_ketepatan' => (float) $r->skor_ketepatan,
+                    'skor_logbook' => (float) $r->skor_logbook,
+                    'skor_jam_kerja' => (float) $r->skor_jam_kerja,
+                    'skor_kinerja' => (float) $r->skor_kinerja,
+                    'skor_total' => (float) $r->skor_total,
                     'jumlah_telat' => (int) $r->jumlah_telat,
                     'hari_bintang_lima' => (int) $r->hari_bintang_lima,
                 ])
