@@ -11,7 +11,13 @@
     $kata = preg_split('/\s+/', trim($nama));
     return strtoupper(substr($kata[0], 0, 1) . (isset($kata[1]) ? substr($kata[1], 0, 1) : ''));
   };
-  $maks = max((float) ($baris->first()->total_bintang ?? 0), 1);
+  $formatJamKantor = function ($menit) {
+    $m = max(0, (int) $menit);
+    $jam = intdiv($m, 60);
+    $sisa = $m % 60;
+    return $sisa > 0 ? "{$jam}j {$sisa}m" : "{$jam} jam";
+  };
+  $maks = 5.0;
 @endphp
 
 @section('content')
@@ -43,8 +49,9 @@
     <button type="submit" class="btn btn-navy btn-kecil">Tampilkan</button>
   </form>
 
-  <div class="petunjuk">Peringkat dihitung dari akumulasi total bintang absensi selama sebulan penuh
-    (bintang masuk + pulang per hari: 5 = lebih awal/melewati jam, 4 = tepat waktu, menurun bila terlambat melewati toleransi).</div>
+  <div class="petunjuk">Peringkat dihitung dari <strong>rata-rata bintang harian</strong> selama periode ini
+    (skala 0&ndash;5 per hari dari bintang masuk &amp; pulang). Bila rata-rata bintang sama, peringkat tertinggi
+    ditentukan dari <strong>total jam terlama di kantor</strong>.</div>
 </section>
 
 @if(count($podium) === 0)
@@ -80,12 +87,17 @@
       </div>
       <div class="mt-4 flex items-end justify-between">
         <div>
-          <div class="text-4xl font-extrabold text-slate-800 leading-none">{{ number_format((float) $p->total_bintang, 1) }}</div>
-          <div class="text-sm text-slate-500 mt-1">total bintang · rata-rata {{ number_format((float) $p->rata_bintang, 2) }}/hari</div>
+          <div class="text-4xl font-extrabold text-slate-800 leading-none">
+            {{ number_format((float) $p->rata_bintang, 2) }}<span class="text-lg font-semibold text-slate-400">/5</span>
+          </div>
+          <div class="text-sm text-slate-500 mt-1">
+            rata-rata bintang/hari · total {{ number_format((float) $p->total_bintang, 1) }} bintang
+          </div>
         </div>
         <div class="text-right text-sm space-y-1">
+          <div><span class="badge badge-biru">{{ $formatJamKantor($p->total_menit_kerja ?? 0) }} di kantor</span></div>
           <div><span class="badge badge-hijau">{{ (int) $p->hari_tercatat }} hari hadir</span></div>
-          <div><span class="badge {{ (int) $p->jumlah_telat > 0 ? 'badge-amber' : 'badge-biru' }}">{{ (int) $p->jumlah_telat }}× telat</span></div>
+          <div><span class="badge {{ (int) $p->jumlah_telat > 0 ? 'badge-amber' : 'badge-abu' }}">{{ (int) $p->jumlah_telat }}× telat</span></div>
         </div>
       </div>
     </div>
@@ -96,7 +108,7 @@
 <section class="kartu">
   <div class="kartu-kepala">
     <h3>Daftar Peringkat Lengkap</h3>
-    <span class="badge badge-abu">skala maksimum {{ number_format($maks, 1) }} bintang</span>
+    <span class="badge badge-abu">urut: rata-rata bintang &rarr; jam terlama di kantor</span>
   </div>
 
   <div class="tabel-bungkus">
@@ -106,9 +118,10 @@
           <th>#</th>
           <th>Pegawai</th>
           <th>Unit / Sub Unit</th>
+          <th>Rata-rata Bintang</th>
+          <th>Jam di Kantor</th>
           <th>Hadir</th>
           <th>Total Bintang</th>
-          <th>Rata-rata</th>
           <th>★5</th>
           <th>Telat</th>
           <th>Pulang Awal</th>
@@ -134,22 +147,23 @@
                 <span class="teks-redup">&mdash;</span>
               @endif
             </td>
-            <td class="angka">{{ (int) $b->hari_tercatat }}</td>
             <td class="w-48">
               <div class="flex items-center gap-2">
-                <span class="font-bold whitespace-nowrap">{{ number_format((float) $b->total_bintang, 1) }}</span>
+                <span class="font-bold whitespace-nowrap">{{ number_format((float) $b->rata_bintang, 2) }}/5</span>
                 <div class="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                  <div class="h-full rounded-full bg-gradient-to-r from-[#F2C94C] to-[#F7DE86]" style="width: {{ round(((float) $b->total_bintang / $maks) * 100) }}%"></div>
+                  <div class="h-full rounded-full bg-gradient-to-r from-[#F2C94C] to-[#F7DE86]" style="width: {{ min(100, round(((float) $b->rata_bintang / $maks) * 100)) }}%"></div>
                 </div>
               </div>
             </td>
-            <td class="angka">{{ number_format((float) $b->rata_bintang, 2) }}</td>
+            <td class="angka whitespace-nowrap font-semibold">{{ $formatJamKantor($b->total_menit_kerja ?? 0) }}</td>
+            <td class="angka">{{ (int) $b->hari_tercatat }}</td>
+            <td class="angka">{{ number_format((float) $b->total_bintang, 1) }}</td>
             <td class="angka">{{ (int) $b->hari_bintang_lima }}×</td>
             <td class="angka">{{ (int) $b->jumlah_telat }}× <span class="teks-redup">({{ (int) $b->total_menit_telat }}')</span></td>
             <td class="angka">{{ (int) $b->jumlah_pulang_awal }}×</td>
           </tr>
         @empty
-          <tr><td colspan="9" class="tengah teks-redup py-6">Tidak ada data untuk ditampilkan.</td></tr>
+          <tr><td colspan="10" class="tengah teks-redup py-6">Tidak ada data untuk ditampilkan.</td></tr>
         @endforelse
       </tbody>
     </table>
